@@ -11,8 +11,8 @@
         "source": "git-subdir",
         "url": "https://github.com/jinjin99/chief.git",
         "path": "plugin",
-        "ref": "v0.3.0",
-        "sha": "196da77b3f9c8c96da467975e1fc99852a540de3"
+        "ref": "v0.4.2",
+        "sha": "bdb597664ad0521d3505885e98e5af411c380f6a"
       }
     }
   ]
