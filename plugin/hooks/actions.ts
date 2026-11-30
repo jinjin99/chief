@@ -209,7 +209,8 @@ export async function undoSend($: Engine, r: ReplyRow, banner: boolean) {
   const id = String(r.id)
   const pending = await read($, undoing)
   if (pending[id]?.state === 'pending' && Date.now() - pending[id]!.at < SENDING_MS) return
-  await update($, undoing, u => ({ ...u, [id]: { state: 'pending', at: Date.now(), banner } }))
+  const started: UndoFx = { state: 'pending', at: Date.now(), banner }
+  await update($, undoing, u => ({ ...u, [id]: started }))
   let fx: UndoFx
   try {
     const out = await $.process.run([`${await chiefDir($)}/bin/chief`, 'reply', 'undo', id])
