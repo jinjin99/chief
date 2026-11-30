@@ -118,7 +118,8 @@ export function sendingRow($: Engine, ui: Els, r: ReplyRow, now: number, fx?: Un
             {banner && fx?.state !== 'done' && <Text dimColor>{' · '}{whoSent(r)}</Text>}
           </Text>
         </Box>
-        {tail}
+        {/* 按钮那一格不让挤：结果的字不换行、按钮不被压扁。 */}
+        {tail && <Box flexShrink={0}>{tail}</Box>}
       </Box>
       {fx?.state === 'failed' && <Text size="footnote" color="error" wrap="wrap">{w.undoFailed(fx.why ?? t().noReason)}</Text>}
     </Box>
