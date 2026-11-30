@@ -7,7 +7,7 @@
 //   hubDownMinutes     主会话多久没在听、又有消息等着，就弹通知叫你              默认 5     1–1440
 //   nagMinutes         主会话一直没在听时，最多每隔几分钟再提醒一次              默认 30    5–1440
 //   keepDays           办完的东西留几天再归档                                     默认 7     1–365
-//   undoSeconds        点了发送以后几秒内还能撤回                                 默认 5     0–60
+//   undoSeconds        点了发送以后几秒内还能撤回（排队时现读，改了马上生效）     默认 10    0–60
 //   items.github       每次最多拉几条 GitHub 动态                                 默认 50    1–100
 //   items.jira         每次最多拉几张 Jira 单                                     默认 50    1–200
 //   slackCatchUpHours  Slack 连上以后补收最近几小时的私信、群聊                   默认 48    0–168
@@ -48,7 +48,7 @@ export type TriageModel = (typeof TRIAGE_MODELS)[number];
 
 export function defaultConfig(): Config {
   return {
-    pollMinutes: 5, firstLookbackHours: 24, missedMinutes: 10, hubDownMinutes: 5, nagMinutes: 30, keepDays: 7, undoSeconds: 5,
+    pollMinutes: 5, firstLookbackHours: 24, missedMinutes: 10, hubDownMinutes: 5, nagMinutes: 30, keepDays: 7, undoSeconds: 10,
     items: { github: 50, jira: 50 }, slackCatchUpHours: 48, logMaxMB: 10, refCheckMinutes: 10, staleDraftHours: 12,
     locale: "zh", quietHours: null, digest: { morning: null, evening: null }, triage: true, triageModel: "haiku",
   };
@@ -165,8 +165,8 @@ export function liveConfig(): Config {
   return validateConfig(readRaw().raw).config;
 }
 
-// 改了马上生效、不用重启引擎的键。
-export const LIVE_KEYS = ["quietHours", "digest", "locale", "triage", "triageModel"];
+// 改了马上生效、不用重启引擎的键。undoSeconds 是排队的那条命令（面板点发送、主会话 queue --policy）每次现读的，引擎不用它。
+export const LIVE_KEYS = ["quietHours", "digest", "locale", "triage", "triageModel", "undoSeconds"];
 
 // 命令行给的值：能当 JSON 读的（数字、null、对象、带引号的字符串）就当 JSON，否则当字符串（08:30、en）。
 function parseValue(text: string): unknown {

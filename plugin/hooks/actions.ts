@@ -5,16 +5,17 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface as Engine } from 'claude-code'
 
 import type { Locale } from '../engine/src/shared/i18n'
-import type { Handle, ReplyMode, ReplyRow, SearchHit, Tab, ThingRow } from '../types'
+import type { Handle, ReplyMode, ReplyRow, SearchHit, Tab, ThingRow, UndoFx } from '../types'
 import { confirmFromPanel, editFromPanel, noteUserSaid, rulesFromPanel } from './confirm'
 import { refresh, chiefDir } from './data'
 import { t } from './i18n'
-import { SENDING_MS } from './inbox'
+import { SENDING_MS, UNDO_FX_MS } from './inbox'
 
 const note = atom({ plugin: 'chief', key: 'note' } as const, '')
 const tab = atom({ plugin: 'chief', key: 'tab' } as const, 'now')
 const edits = atom({ plugin: 'chief', key: 'edits' } as const, {})
 const sending = atom({ plugin: 'chief', key: 'sending' } as const, {})
+const undoing = atom({ plugin: 'chief', key: 'undoing' } as const, {})
 const open = atom({ plugin: 'chief', key: 'open' } as const, [])
 const logs = atom({ plugin: 'chief', key: 'logs' } as const, '')
 const basket = atom({ plugin: 'chief', key: 'basket' } as const, [])
@@ -169,7 +170,7 @@ export async function send($: Engine, r: ReplyRow, typed?: string) {
   }
 }
 
-// 改过就先存改后的稿子，再排队（5 秒后引擎发出，之前能撤回）。
+// 改过就先存改后的稿子，再排队（撤回期过了引擎才发，之前能撤回）。
 // typed 是输入框回车时交来的当前文字（最准）；点按钮时用记下的修改；都没有就是原稿。
 async function sendNow($: Engine, r: ReplyRow, typed?: string) {
   if (r.kind === 'approve') {
@@ -199,6 +200,33 @@ async function sendNow($: Engine, r: ReplyRow, typed?: string) {
     // 你改过稿子才发：让主会话看看你改了什么，提议一条写法规矩，下次写得更像你。
     if (edited) void $.prompt.submit({ text: `chief：回复 #${r.id} 你改过再发的` })
   }
+}
+
+// 发出前撤回：按钮的位置先写「撤回中…」，命令跑完把结果写在原地（不是顶上那句一闪就没的提示）：
+//   撤回了 → 回到待发出；引擎已经接手（「已经发出去了，撤不回」）→ 来不及；别的原因 → 写出来，还能再点。
+// banner：点的是顶上横条里的那一行，结果也写在横条里。
+export async function undoSend($: Engine, r: ReplyRow, banner: boolean) {
+  const id = String(r.id)
+  const pending = await read($, undoing)
+  if (pending[id]?.state === 'pending' && Date.now() - pending[id]!.at < SENDING_MS) return
+  await update($, undoing, u => ({ ...u, [id]: { state: 'pending', at: Date.now(), banner } }))
+  let fx: UndoFx
+  try {
+    const out = await $.process.run([`${await chiefDir($)}/bin/chief`, 'reply', 'undo', id])
+    const said = out.stderr.trim()
+    fx = out.exitCode === 0 ? { state: 'done', at: Date.now(), banner }
+      : /发出去了/.test(said) ? { state: 'late', at: Date.now(), banner }
+      : { state: 'failed', at: Date.now(), banner, why: short(said || t().noReason, 120) }
+  } catch {
+    fx = { state: 'failed', at: Date.now(), banner, why: t().noReason }
+  }
+  // 顺手清掉早就显示完的。
+  await update($, undoing, u => {
+    const now = Date.now()
+    const kept = Object.fromEntries(Object.entries(u).filter(([, x]) => now - x.at < Math.max(SENDING_MS, UNDO_FX_MS)))
+    return { ...kept, [id]: fx }
+  })
+  await refresh($)
 }
 
 export async function redo($: Engine, r: ReplyRow, feedback: string) {

@@ -45,8 +45,14 @@ export function draftText(file: string): string {
 }
 
 // 点了发送以后，这么久之内还能撤回；到点由引擎发出去。
-// 撤回期：config.json 的 undoSeconds（默认 5 秒）。
+// 撤回期：config.json 的 undoSeconds（默认 10 秒）。排队的这条命令每次现读，改了马上生效。
 export const undoMs = () => loadConfig().config.undoSeconds * 1000;
+
+// 排上队以后说一句：几秒后发、怎么撤（undoSeconds 设成 0 就是马上发、撤不回）。
+export function queuedNote(id: number): string {
+  const secs = Math.round(undoMs() / 1000);
+  return secs > 0 ? `${secs} 秒后发出，之前可以 chief reply undo ${id}（面板上有倒计时和撤回）` : "马上发出（撤回期设成了 0，撤不回）";
+}
 
 // 排队发：发前的检查（还能不能发、是不是测试消息）都在这，谁让发的由 mark 写。
 export function queueReply(id: number, now: Date, mark: (r: Reply) => void): void {
@@ -246,7 +252,7 @@ export async function reply(args: string[]): Promise<void> {
       r.by = "policy";
       delete r.confirm;
     });
-    process.stdout.write(`按规矩直接发（${why}）：5 秒后发出，之前可以 chief reply undo ${id}\n`);
+    process.stdout.write(`按规矩直接发（${why}）：${queuedNote(id)}\n`);
     return;
   }
   // chief reply confirm R（标准输入 JSON：{key, how: panel|chat, said?}）：以你的名义发。只有 chief 插件有钥匙。
@@ -266,7 +272,7 @@ export async function reply(args: string[]): Promise<void> {
       r.confirm = { how, ...(said ? { said } : {}), at: now.toISOString(), hash: replyHash(r) };
       delete r.confirmAsk;
     });
-    process.stdout.write(`5 秒后发出，之前可以 chief reply undo ${id}\n`);
+    process.stdout.write(`${queuedNote(id)}\n`);
     return;
   }
   // chief reply ask-confirm R：你在主会话里说了发，主会话用这个请求以你的名义发。这一步不发：

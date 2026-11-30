@@ -258,6 +258,7 @@ export async function doctor(): Promise<void> {
     quietHours: liveConfig().quietHours,
     digest: liveConfig().digest,
     triage: liveConfig().triage ? liveConfig().triageModel : "off",
+    undoSeconds: liveConfig().undoSeconds,
   };
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }

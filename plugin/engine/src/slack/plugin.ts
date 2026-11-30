@@ -1,4 +1,4 @@
-// 照搬 aide 的 channels/src/slack/plugin.ts（去掉加表情）。发消息只由引擎在你确认（或规矩允许、过了 5 秒撤回期）之后调用。
+// 照搬 aide 的 channels/src/slack/plugin.ts（去掉加表情）。发消息只由引擎在你确认（或规矩允许、过了撤回期）之后调用。
 // Slack 插件：用 gabriel-slack 的会话 cookie 连 Slack 客户端协议。
 // 不需要建 Slack 应用、不需要公网地址、不需要 OAuth。
 // gabriel-slack 管连接、重连、令牌刷新、事件 hydration（人名频道名解析）。

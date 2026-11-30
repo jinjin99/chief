@@ -212,10 +212,10 @@ export interface SearchHit {
 
 // dispatch：派人去办（送进在做这件事的会话，没有就开新会话）；
 // note：只记下（记进事情的进展，不派活、不打扰你）；ignore：忽略；
-// approve：直接 approve 消息里的 PR（走待发出，规矩允许就直接发，5 秒可撤回）；
+// approve：直接 approve 消息里的 PR（走待发出，规矩允许就直接发，撤回期内可撤回）；
 // command：当成你的指令（你在 Slack 上给自己发的话）。
 export type Handle = "dispatch" | "note" | "ignore" | "approve" | "command";
-// ask：回复先给你确认；auto：规矩允许直接发（发前仍有 5 秒能撤回）。
+// ask：回复先给你确认；auto：规矩允许直接发（发前仍能撤回）。
 export type ReplyMode = "ask" | "auto";
 
 export interface Proposal {
@@ -264,7 +264,7 @@ export interface Policy {
   style: string[];
   // 固定回复：一字不差是这几句之一的回复，引擎允许直接发（署名 not reviewed）。别的文字规矩只管怎么写，不能放行直接发。
   quick: string[];
-  // 白名单：回这些人的话不用你确认，直接发（仍有 5 秒能撤回）。写 Slack 用户编号（U…），或完整的显示名（一字不差，不分大小写）。
+  // 白名单：回这些人的话不用你确认，直接发（发前仍能撤回）。写 Slack 用户编号（U…），或完整的显示名（一字不差，不分大小写）。
   trusted: string[];
   // 一定问我：这些人（Slack 用户编号、完整显示名）、这些对话（频道 / 私信编号）的回复，不管别的规矩怎么写，引擎都不直接发。比白名单优先。
   askAlways: string[];
@@ -374,6 +374,8 @@ export interface Doctor {
   digest: { morning: string | null; evening: string | null };
   // 分诊用的模型；off：关了分诊，事件都直接交给主会话。旧引擎没有这一项。
   triage?: "haiku" | "sonnet" | "opus" | "off";
+  // 点了发送以后几秒内能撤回（config.json 的 undoSeconds）。旧引擎没有。
+  undoSeconds?: number;
 }
 
 // ── 提到的 PR 现在什么样（refs.json，引擎写，见 refs.ts）──

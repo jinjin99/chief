@@ -145,7 +145,7 @@ function setAwake($: Engine, on: boolean) {
   return step($, 'awake', () => chief($, ['awake', on ? 'on' : 'off']))
 }
 
-// 免打扰、每天汇总：写进 config.json（chief config set），引擎每分钟现读，不用重启。
+// 免打扰、每天汇总、撤回时间：写进 config.json（chief config set），用到时现读，不用重启。
 function setConfig($: Engine, key: string, value: string) {
   return step($, 'config', () => chief($, ['config', 'set', key, value]))
 }
@@ -161,6 +161,12 @@ function setDigest($: Engine, slot: 'morning' | 'evening', text: string) {
   const hm = text.trim().replace(/^(\d):/, '0$1:')
   if (hm !== '' && !HHMM.test(hm)) return void $.ui.toast(t().setup.timeFormat)
   return setConfig($, `digest.${slot}`, hm === '' ? 'null' : hm)
+}
+
+// 撤回时间的几个选项；现在设的不在里面（手改过 config.json）也列上。
+const UNDO_CHOICES = [5, 10, 15, 30]
+function undoChoices(now: number): number[] {
+  return [...new Set([...UNDO_CHOICES, now])].sort((a, b) => a - b)
 }
 
 // 分诊：关掉，或换模型（换模型的同时打开）。两项都是引擎现读的，不用重启。
@@ -402,6 +408,14 @@ export function setupTab($: Engine, ui: Els, st: Setup, s: Snapshot | null, logT
           {'Select' in ui
             ? select(ui, 'triage', d.triage, TRIAGE.map(v => ({ value: v, label: w.triageModel[v]! })), v => { if (!busy) void setTriage($, v) })
             : buttons(...TRIAGE.map(v => button(`triage-${v}`, w.triageModel[v]!, !busy && v !== d.triage, () => void setTriage($, v), false)))}
+        </Box>
+      ), true)}
+      {d?.undoSeconds !== undefined && block('set-undo', null, w.undoTitle, (
+        <Box flexDirection="column" gap="xs">
+          {note(w.undoHelp)}
+          {'Select' in ui
+            ? select(ui, 'undo-seconds', String(d.undoSeconds), undoChoices(d.undoSeconds).map(n => ({ value: String(n), label: w.undoSeconds(n) })), v => { if (!busy) void setConfig($, 'undoSeconds', v) })
+            : buttons(...undoChoices(d.undoSeconds).map(n => button(`undo-${n}`, w.undoSeconds(n), !busy && n !== d.undoSeconds, () => void setConfig($, 'undoSeconds', String(n)), false)))}
         </Box>
       ), true)}
       {st.installed && block('set-language', null, w.languageTitle, (

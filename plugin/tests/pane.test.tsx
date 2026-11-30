@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { askedAfter } from '../hooks/confirm'
 import { listify, splitAsk } from '../hooks/ui'
-import { inboxOf, overlaySending, SENDING_MS } from '../hooks/inbox'
+import { bannerOf, canUndo, inboxOf, inBanner, overlaySending, secondsLeft, SENDING_MS, TOO_LATE_MS } from '../hooks/inbox'
 import { addCall, dayOf, isHubMonitor } from '../hooks/usage'
 import { engineBehind } from '../hooks/setup'
 import type { ReplyRow } from '../types'
@@ -687,7 +687,7 @@ test('设置页：免打扰和每天汇总写进 config.json', async ($, on) => 
     version: '0.2.0', node: 'v24.0.0', engine: 'running', chrome: true,
     sources: { slack: { enabled: true, ready: true } },
     hub: { listening: true, lastAt: null }, awake: true, slackWorkspace: 'acme', workspace: { path: '/Users/me/chief', ready: true },
-    quietHours: null, digest: { morning: null, evening: '18:30' },
+    quietHours: null, digest: { morning: null, evening: '18:30' }, undoSeconds: 10,
   }
   on('command.register', () => ({ value: { command: 'chief' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -725,6 +725,10 @@ test('设置页：免打扰和每天汇总写进 config.json', async ($, on) => 
   expect(runs).toContain('/Users/me/chief/data/bin/chief config set digest.morning 08:30')
   await ui.select({ key: 'time-evening', value: '' })
   expect(runs).toContain('/Users/me/chief/data/bin/chief config set digest.evening null')
+  // 撤回时间：下拉，选了就生效。
+  await want(ui, { type: 'Text', text: /撤回时间/ })
+  await ui.select({ key: 'undo-seconds', value: '15' })
+  expect(runs).toContain('/Users/me/chief/data/bin/chief config set undoSeconds 15')
   await ui.unmount()
 })
 
@@ -915,10 +919,11 @@ async function mountSend(
   $: Parameters<Parameters<typeof test>[1]>[0],
   on: Parameters<Parameters<typeof test>[1]>[1],
   run: (args: string) => Out | Promise<Out>,
+  init: Record<string, string> = {},
 ) {
   const runs: string[] = []
   const stdins: Record<string, string | undefined> = {}
-  const files = { ...FILES }
+  const files: Record<string, string> = { ...FILES, ...init }
   on('command.register', () => ({ value: { command: 'chief' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -1113,4 +1118,75 @@ test('卡片上标出提到的 PR 合了、有冲突，稿子写了多久；发�
   await want(ui, { type: 'Text', text: /20 小时前写的/ })
   await want(ui, { type: 'Text', text: /刚刚写的/ })
   await ui.unmount()
+})
+
+// ── 发出前撤回：倒计时、按钮旁边的结果、顶上横条、到点换成「来不及了」──
+
+test('倒计时：能撤回到离发出不到半秒；秒数向上取整；横条只放替你排队的', () => {
+  const now = Date.parse('2026-11-30T08:00:00.000Z')
+  const at = (ms: number) => new Date(now + ms).toISOString()
+  const r = (patch: Partial<ReplyRow>): ReplyRow => ({ id: 1, event: 1, source: 'slack', target: { channel: 'D1' }, context: { who: 'Bob', where: '私信', said: '', url: null }, body: '好', status: 'queued', at: at(0), ...patch })
+  expect(secondsLeft(r({ sendAt: at(8_200) }), now)).toBe(9)
+  expect(secondsLeft(r({ sendAt: at(-3_000) }), now)).toBe(0)
+  expect(canUndo(r({ sendAt: at(TOO_LATE_MS + 1) }), now)).toBe(true)
+  expect(canUndo(r({ sendAt: at(TOO_LATE_MS) }), now)).toBe(false)
+  expect(canUndo(r({ status: 'sending', sendAt: at(5_000) }), now)).toBe(false)
+  // 规矩直接发的、你在会话里说发的进横条；面板上点的在卡里。
+  expect(inBanner(r({ by: 'policy' }))).toBe(true)
+  expect(inBanner(r({ by: 'you', confirm: { how: 'chat', said: '发', at: at(0) } }))).toBe(true)
+  expect(inBanner(r({ by: 'you', confirm: { how: 'panel', at: at(0) } }))).toBe(false)
+  const replies = [r({ id: 1, by: 'policy', sendAt: at(5_000) }), r({ id: 2, by: 'you', sendAt: at(5_000) }), r({ id: 3, status: 'pending' }), r({ id: 4, status: 'sent', by: 'policy' })]
+  expect(bannerOf({ replies }, {}, now).map(x => x.id)).toEqual([1])
+  // 在横条里点过撤回的：结果显示的几秒里还在横条（撤回了是 pending、来不及是 sent）。
+  expect(bannerOf({ replies }, { '3': { state: 'done', at: now - 1_000, banner: true }, '4': { state: 'late', at: now - 1_000, banner: true } }, now).map(x => x.id)).toEqual([1, 3, 4])
+  expect(bannerOf({ replies }, { '3': { state: 'done', at: now - 9_000, banner: true } }, now).map(x => x.id)).toEqual([1])
+})
+
+const SOON = () => new Date(Date.now() + 8_000).toISOString()
+
+test('卡里那行：几秒后发出、点了撤回在按钮旁边写「已撤回」，卡片回到待发出', async ($, on) => {
+  const { ui, runs } = await mountSend($, on, () => OK, { [REPLIES]: withReply5({ status: 'queued', by: 'you', confirm: { how: 'panel', at: new Date().toISOString() }, sendAt: SOON() }) })
+  await want(ui, { type: 'Text', text: /^[78] 秒后发出：回 Bob Chen「处理了，报告在 thread 里」$/ })
+  // 面板上点的发送不进横条。
+  expect(await ui.find({ type: 'Text', text: /替你发的回复/ })).toBeFalsy()
+  await ui.press({ key: 'ud5' })
+  expect(runs).toContain('reply undo 5')
+  await want(ui, { type: 'Text', text: /已撤回，放回待发出了/ })
+  expect(await ui.find({ key: 'ud5' })).toBeFalsy()
+})
+
+test('撤回来不及：引擎已经接手，按钮旁边写「来不及，已经发出去了」', async ($, on) => {
+  const { ui, runs } = await mountSend($, on, args => (args === 'reply undo 5' ? { exitCode: 1, stdout: '', stderr: '回复 5 已经发出去了，撤不回' } : OK), { [REPLIES]: withReply5({ status: 'queued', by: 'you', sendAt: SOON() }) })
+  await ui.press({ key: 'ud5' })
+  expect(runs).toContain('reply undo 5')
+  await want(ui, { type: 'Text', text: /来不及，已经发出去了/ })
+  expect(await ui.find({ key: 'ud5' })).toBeFalsy()
+})
+
+test('撤回没成功（别的原因）：写出原因，按钮还在能再点', async ($, on) => {
+  const { ui, runs } = await mountSend($, on, args => (args === 'reply undo 5' ? { exitCode: 1, stdout: '', stderr: 'replies.json 被占着' } : OK), { [REPLIES]: withReply5({ status: 'queued', by: 'you', sendAt: SOON() }) })
+  await ui.press({ key: 'ud5' })
+  await want(ui, { type: 'Text', text: /撤回没成功：replies.json 被占着/ })
+  await ui.press({ key: 'ud5' })
+  expect(runs.filter(a => a === 'reply undo 5').length).toBe(2)
+})
+
+test('到点了文件还没变：撤回换成「来不及了」，点不了', async ($, on) => {
+  const { ui } = await mountSend($, on, () => OK, { [REPLIES]: withReply5({ status: 'queued', by: 'you', sendAt: new Date(Date.now() + 200).toISOString() }) })
+  await want(ui, { type: 'Text', text: /^来不及了$/ })
+  expect(await ui.find({ key: 'ud5' })).toBeFalsy()
+  await want(ui, { type: 'Text', text: /正在发：回 Bob Chen/ })
+})
+
+test('规矩直接发的：每页顶上一条横条，倒计时、能撤回；卡里不重复', async ($, on) => {
+  const { ui, runs } = await mountSend($, on, () => OK, { [REPLIES]: withReply5({ status: 'queued', by: 'policy', sendAt: SOON() }) })
+  await want(ui, { type: 'Text', text: /替你发的回复，发出前能撤回/ })
+  await want(ui, { type: 'Text', text: /^[78] 秒后发出：回 Bob Chen「处理了，报告在 thread 里」 · 按规矩直接发$/ })
+  expect((await ui.findAll({ key: 'ud5' })).length).toBe(1)
+  // 换到进度页、设置页也在。
+  await ui.press({ key: 'tab-things' })
+  await want(ui, { type: 'Text', text: /替你发的回复，发出前能撤回/ })
+  await ui.press({ key: 'ud5' })
+  expect(runs).toContain('reply undo 5')
+  await want(ui, { type: 'Text', text: /已撤回，放回「要你」等你确认/ })
 })

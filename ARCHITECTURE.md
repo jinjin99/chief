@@ -11,7 +11,7 @@ Notion ─────┤                                                       
 会话动静 ────┤ activity.ts  读 App 的会话记录：会话说了新话、停在问你的框上    │
             │ archive.ts   办完 7 天的搬进 data/archive/                    │
             │ refs.ts      问题、稿子提到的 PR 变了 / 稿子放久了，交给主会话 │
-            │ 发送         replies.json 里 queued 的、过了 5 秒撤回期的回复   │
+            │ 发送         replies.json 里 queued 的、过了撤回期的回复       │
             └──────────────────────────────────────────────────────────────┘
                                    │ chief events --follow
                                    ▼

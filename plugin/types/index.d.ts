@@ -225,7 +225,13 @@ export type Doctor = {
   digest?: { morning: string | null; evening: string | null }
   // 分诊用的模型；off：关了分诊。旧引擎没有。
   triage?: 'haiku' | 'sonnet' | 'opus' | 'off'
+  // 点了发送以后几秒内能撤回（config.json 的 undoSeconds）。旧引擎没有。
+  undoSeconds?: number
 }
+
+// 你在面板上点的撤回：pending 命令还在跑；done 撤回了、放回待发出；late 来不及，引擎已经在发或发完了；failed 别的原因没撤成（why）。
+// banner：点的是顶上横条里的那一行（结果也写在那）。at：这个状态从什么时候开始（结果只留几秒）。
+export type UndoFx = { state: 'pending' | 'done' | 'late' | 'failed'; at: number; banner: boolean; why?: string }
 
 // 设置页：引擎装没装（~/chief/data/bin/chief 在不在）、doctor 的结果、正在做哪一步（engine、来源编号、awake、config、check）、上一步的输出。
 export type Setup = {
@@ -249,6 +255,8 @@ declare module 'claude-code' {
       edits: Record<string, string>
       // 点了发送、命令还没跑完的回复：回复号 → 点的时间。面板先把这些卡片收起、显示「正在发」。
       sending: Record<string, number>
+      // 点了撤回的回复：回复号 → 撤回中 / 结果，按钮旁边和顶上横条照它写。
+      undoing: Record<string, UndoFx>
       // 展开着的行（事情、判断）。
       open: string[]
       // 设置页里看的最近日志。
