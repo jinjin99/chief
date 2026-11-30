@@ -298,6 +298,37 @@ export async function reply(args: string[]): Promise<void> {
     settleReplyAsks(id, "undo");
     return;
   }
+  // chief reply edit-sent R（标准输入 JSON {key, text}）/ delete-sent R（{key}）：改、删已经发出去的那条。
+  // 只有你在面板上点才行（带插件的钥匙），主会话没有钥匙。这里只记下来，引擎每秒看一次，去 Slack / GitHub 上办（见 engine.ts 的 amendDue）。
+  if (sub === "edit-sent" || sub === "delete-sent") {
+    const editing = sub === "edit-sent";
+    let req: { key?: unknown; text?: unknown };
+    try {
+      req = JSON.parse(await stdinRaw(MAX_REPLY * 2)) as typeof req;
+    } catch {
+      fail(`${sub} 的标准输入给 JSON：{"key": …${editing ? ', "text": …' : ""}}`);
+    }
+    if (typeof req.key !== "string" || !keyMatches(req.key)) fail("钥匙对不上：改、删发出去的话只能你在面板上点");
+    const text = editing && typeof req.text === "string" ? req.text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim() : "";
+    if (editing && !text) fail("改后的正文是空的");
+    if (text.length > MAX_REPLY) fail("回复太长了");
+    updateReplies((all) => {
+      const r = find(all);
+      if (r.status !== "sent") throw new Error(`回复 ${id} 还没发出去（${r.status}）${r.status === "queued" ? "，还能撤回：chief reply undo" : ""}`);
+      if (r.kind === "approve") throw new Error("approve 发出去以后撤不回：GitHub 上提交的 review 删不掉，只有仓库管理员能 dismiss");
+      if (r.amend?.kind === "delete" && r.amend.status === "done") throw new Error("已经删掉了");
+      if (r.amend && (r.amend.status === "pending" || r.amend.status === "working")) throw new Error("上一次改、删还在办，等它办完");
+      if (!r.posted) {
+        throw new Error(r.source === "jira" ? "Jira 上发出去的评论还不能在这里改、删，到工单页面上自己改"
+          : "不知道这条发到哪了（这一版之前发的没记下来），到对方那里自己改");
+      }
+      if (editing && r.posted.source === "slack" && r.posted.ts.length > 1) throw new Error("这条发出去时被切成了几段，改不了，只能删");
+      if (editing && text === r.body.trim()) throw new Error("和发出去的一样，不用改");
+      r.amend = { kind: editing ? "edit" : "delete", status: "pending", at: now.toISOString(), ...(editing ? { text } : {}) };
+    });
+    process.stdout.write(editing ? "记下了：引擎马上去改\n" : "记下了：引擎马上去删\n");
+    return;
+  }
   if (sub === "drop") {
     updateReplies((all) => {
       const r = find(all);
@@ -318,5 +349,5 @@ export async function reply(args: string[]): Promise<void> {
     settleReplyAsks(id, "redo");
     return;
   }
-  fail("chief reply add|approve|new|list|edit|edit-yours|queue|undo|drop|redo");
+  fail("chief reply add|approve|new|list|edit|edit-yours|queue|undo|edit-sent|delete-sent|drop|redo");
 }

@@ -100,6 +100,25 @@ export interface Reply {
   feedback?: string;
   at: string;
   url?: string;
+  // 发出去落在哪（改、删发出去的那条用；旧版引擎发的没有）。
+  posted?: Posted;
+  // 你在面板上让改 / 删发出去的那条（见 Amend）。
+  amend?: Amend;
+}
+
+// 发出去落在哪。slack：对话和每一段的 ts（长消息会被切成几段）、附图的文件编号；github：评论所在的仓库（owner/repo）和评论编号。
+export type Posted = { source: "slack"; channel: string; ts: string[]; files?: string[] } | { source: "github"; repo: string; comment: number };
+
+// 改、删已经发出去的那条：只有你在面板上点才行（带插件的钥匙）。pending 等引擎去办，working 正在办，done 办完了（doneAt），failed 没成（error）。
+// edit：text 是改后的正文，办完 body 换成它，原来的留在 previous。
+export interface Amend {
+  kind: "edit" | "delete";
+  status: "pending" | "working" | "done" | "failed";
+  at: string;
+  text?: string;
+  previous?: string;
+  error?: string;
+  doneAt?: string;
 }
 
 export interface RepliesFile {

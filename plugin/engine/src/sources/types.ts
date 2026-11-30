@@ -3,6 +3,7 @@
 // 每个来源还交一份 SourceDescriptor（放进 registry.ts）：引擎、命令行按它建、连、查、发，不再一个来源一个分支。
 import type { SecretStore } from "../secrets";
 import type { SourceId, SourceMeta } from "../shared/sources";
+import type { Posted } from "../shared/types";
 import type { SecretCheck } from "../slack/types";
 
 export type { SourceId };
@@ -76,8 +77,12 @@ export interface SourceDescriptor {
   // 一条动态 → 这件事自己的键、回复回到哪（事件的 keys[0] 和 reply）。
   event?(item: SourceItem): { key: string; reply: Record<string, string> };
   // 往外发：回复（评论）、approve。没有的就是只读（meta.readOnly 说为什么）。
-  comment?(target: Readonly<Record<string, string>>, body: string, signal: AbortSignal): Promise<{ url: string | null }>;
+  // posted：发出去落在哪，之后改、删那条评论用（editComment / deleteComment）。
+  comment?(target: Readonly<Record<string, string>>, body: string, signal: AbortSignal): Promise<{ url: string | null; posted?: Posted }>;
   approve?(ref: string, body: string, signal: AbortSignal): Promise<{ url: string | null }>;
+  // 改、删已经发出去的评论（你在面板上点的）。没有的就改删不了。
+  editComment?(posted: Posted, body: string, signal: AbortSignal): Promise<void>;
+  deleteComment?(posted: Posted, signal: AbortSignal): Promise<void>;
   // chief connect：检查能不能用；都过了才调 save（存钥匙之类）。
   connect(io: ConnectIo): Promise<{ checks: SecretCheck[]; save?: () => Promise<void> }>;
   // chief import：rank 小的排前面。

@@ -230,6 +230,19 @@ export async function undoSend($: Engine, r: ReplyRow, banner: boolean) {
   await refresh($)
 }
 
+// 改、删已经发出去的那条：带钥匙交给 chief（只有你在面板上点才行），引擎马上去 Slack / GitHub 上办，结果写回那一行。
+export async function editSent($: Engine, r: ReplyRow, text: string) {
+  if (await act($, t().outbox.editSent, ['reply', 'edit-sent', String(r.id)], await editFromPanel($, text))) await closeAll($, [`edit-s${r.id}`, `more-s${r.id}`])
+}
+
+export async function deleteSent($: Engine, r: ReplyRow) {
+  if (await act($, t().outbox.deleteSent, ['reply', 'delete-sent', String(r.id)], await confirmFromPanel($))) await closeAll($, [`del-s${r.id}`, `more-s${r.id}`])
+}
+
+async function closeAll($: Engine, keys: string[]) {
+  await update($, open, list => list.filter(k => !keys.includes(k)))
+}
+
 export async function redo($: Engine, r: ReplyRow, feedback: string) {
   if (!(await act($, t().act.redo, ['reply', 'redo', String(r.id)], feedback))) return
   await tell($, `chief：回复 #${r.id} 重写：${feedback}`, t().act.redoNote)

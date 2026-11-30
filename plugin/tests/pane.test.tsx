@@ -1194,3 +1194,64 @@ test('规矩直接发的：每页顶上一条横条，倒计时、能撤回；�
   expect(runs).toContain('reply undo 5')
   await want(ui, { type: 'Text', text: /已撤回，放回「要你」等你确认/ })
 })
+
+// ── 发出去以后改、删（进度页「最近」）──
+
+const SENT5 = (patch: Record<string, unknown> = {}) => withReply5({ status: 'sent', by: 'you', sentAt: new Date().toISOString(), posted: { source: 'slack', channel: 'D1', ts: ['1.0'] }, ...patch })
+
+test('发出去的那条：⋯ 里能改、能删，删要再点一次确认；都带钥匙交给 chief', async ($, on) => {
+  const { ui, runs, stdins } = await mountSend($, on, () => OK, { [REPLIES]: SENT5() })
+  await ui.press({ key: 'tab-things' })
+  // 没记下落点的（旧版引擎发的 6 号）、approve 不给改删。
+  expect(await ui.find({ key: 'ms6' })).toBeFalsy()
+  await ui.press({ key: 'ms5' })
+  await ui.press({ key: 'ds5' })
+  await want(ui, { type: 'Text', text: /删掉以后对方那边也没了/ })
+  await ui.press({ key: 'dy5' })
+  expect(runs).toContain('reply delete-sent 5')
+  expect(JSON.parse(stdins['reply delete-sent 5'] ?? '{}').key).toMatch(/^[0-9a-f]{64}$/)
+  await ui.press({ key: 'ms5' })
+  await ui.press({ key: 'es5' })
+  await ui.input({ key: 'et5', text: '处理了，报告发你私信了' })
+  expect(runs).toContain('reply edit-sent 5')
+  expect(JSON.parse(stdins['reply edit-sent 5'] ?? '{}')).toMatchObject({ text: '处理了，报告发你私信了' })
+  expect(JSON.parse(stdins['reply edit-sent 5'] ?? '{}').key).toMatch(/^[0-9a-f]{64}$/)
+})
+
+// 发出去的那条在进度页上画成什么样（每个状态挂一次面板）。
+async function sentRowWith($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1], amend: Record<string, unknown>) {
+  const { ui } = await mountSend($, on, () => OK, { [REPLIES]: SENT5({ amend }) })
+  await ui.press({ key: 'tab-things' })
+  return ui
+}
+const AT = () => new Date().toISOString()
+
+test('发出去的那条：正在删，按钮收起', async ($, on) => {
+  const ui = await sentRowWith($, on, { kind: 'delete', status: 'working', at: AT() })
+  await want(ui, { type: 'Text', text: /^正在删…$/ })
+  expect(await ui.find({ key: 'ms5' })).toBeFalsy()
+})
+
+test('发出去的那条：删掉了，不能再改删', async ($, on) => {
+  const ui = await sentRowWith($, on, { kind: 'delete', status: 'done', at: AT(), doneAt: AT() })
+  await want(ui, { type: 'Text', text: /^已删除$/ })
+  expect(await ui.find({ key: 'ms5' })).toBeFalsy()
+})
+
+test('发出去的那条：改过的标「改过」，还能再改', async ($, on) => {
+  const ui = await sentRowWith($, on, { kind: 'edit', status: 'done', at: AT(), doneAt: AT(), previous: '旧的' })
+  await want(ui, { type: 'Text', text: / · 改过$/ })
+  await want(ui, { key: 'ms5' })
+})
+
+test('发出去的那条：没成写原因，还能再点', async ($, on) => {
+  const ui = await sentRowWith($, on, { kind: 'delete', status: 'failed', at: AT(), error: 'cant_delete_message' })
+  await want(ui, { type: 'Text', text: /删没成：cant_delete_message/ })
+  await want(ui, { key: 'ms5' })
+})
+
+test('撤回来不及：提示发出去的在进度页能改、能删', async ($, on) => {
+  const { ui } = await mountSend($, on, args => (args === 'reply undo 5' ? { exitCode: 1, stdout: '', stderr: '回复 5 已经发出去了，撤不回' } : OK), { [REPLIES]: withReply5({ status: 'queued', by: 'you', sendAt: new Date(Date.now() + 8_000).toISOString() }) })
+  await ui.press({ key: 'ud5' })
+  await want(ui, { type: 'Text', text: /发出去的在进度页「最近」里能改、能删/ })
+})

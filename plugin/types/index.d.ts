@@ -32,6 +32,10 @@ export type ReplyRow = {
   feedback?: string
   at: string
   url?: string
+  // 发出去落在哪（改、删发出去的那条用；旧版引擎发的没有）。
+  posted?: { source: 'slack'; channel: string; ts: string[]; files?: string[] } | { source: 'github'; repo: string; comment: number }
+  // 你在面板上让改 / 删发出去的那条：pending 等引擎去办，working 正在办，done 办完了，failed 没成（error）。
+  amend?: { kind: 'edit' | 'delete'; status: 'pending' | 'working' | 'done' | 'failed'; at: string; text?: string; previous?: string; error?: string; doneAt?: string }
 }
 
 export type ThingRow = {

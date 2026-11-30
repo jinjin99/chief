@@ -1,13 +1,13 @@
 // 进度页的「最近」：最近 7 天它做了什么，一条时间线。
 //   判断：每条消息怎么办的、为什么；点开能标对错、存成演练例子；只记下 / 忽略的能撤回。
-//   发出的回复：谁让发的、发给谁。
+//   发出的回复：谁让发的、发给谁；⋯ 里能改、能删（Slack、GitHub 评论；带钥匙，引擎去办）。
 //   你做的能撤回的：不做了、跳过积下的。
 // 判断错了就在这里说：会变成规矩提议，到「要你」里等你采纳。
 import type { EngineInterface as Engine } from 'claude-code'
 
 import { expectOf } from '../../engine/src/shared/rules'
 import type { DecisionRow, ReplyRow, Snapshot, UndoRow } from '../../types'
-import { markRight, markWrong, saveCase, toggle, undo } from '../actions'
+import { deleteSent, editSent, markRight, markWrong, saveCase, toggle, undo } from '../actions'
 import { L, t } from '../i18n'
 import { ago, scenarioName, select, short, verdictName, whatOf, type Els } from '../ui'
 import { whoSent } from './outbox'
@@ -82,11 +82,52 @@ export function timeline($: Engine, ui: Els, s: Snapshot, opened: string[]) {
     )
   }
 
-  const sentRow = (r: ReplyRow) => (
-    <Box key={`sent${r.id}`} paddingY="xs">
-      <Text size="footnote" dimColor wrap="truncate-end">✉ {whoSent(r)} · {whatOf(r)}{r.kind === 'approve' ? '' : `${t().colon}${short(r.body, 60)}`}{t().gap}{ago(r.sentAt)}</Text>
-    </Box>
-  )
+  // 发出去的一行；⋯ 里改、删（删要再点一次确认）。正在办、办完、没成都写在这一行。approve 撤不回，旧版引擎发的不知道落在哪，都不给。
+  const sentRow = (r: ReplyRow) => {
+    const o = t().outbox
+    const a = r.amend
+    const gone = a?.kind === 'delete' && a.status === 'done'
+    const busy = a?.status === 'pending' || a?.status === 'working'
+    const can = r.posted !== undefined && r.kind !== 'approve' && !gone && !busy
+    const moreKey = `more-s${r.id}`
+    const editKey = `edit-s${r.id}`
+    const delKey = `del-s${r.id}`
+    const more = can && opened.includes(moreKey)
+    const edited = a?.kind === 'edit' && a.status === 'done'
+    return (
+      <Box key={`sent${r.id}`} flexDirection="column" gap="xs" paddingY="xs">
+        <Box flexDirection="row" alignItems="center" gap="sm">
+          <Box flexGrow={1} flexShrink={1}>
+            <Text size="footnote" dimColor wrap="truncate-end">✉ {whoSent(r)} · {whatOf(r)}{r.kind === 'approve' ? '' : `${t().colon}${short(r.body, 60)}`}{t().gap}{ago(r.sentAt)}{edited ? ` · ${o.edited}` : ''}</Text>
+          </Box>
+          {busy ? <Text size="caption" dimColor>{o.amending[a!.kind]}</Text>
+            : gone ? <Text size="caption" dimColor>{o.deleted}</Text>
+            : can ? <Button key={`ms${r.id}`} plain onPress={() => toggle($, moreKey)}>{more ? t().less : t().more}</Button>
+            : null}
+        </Box>
+        {a?.status === 'failed' && <Text size="caption" color="error" wrap="wrap">{o.amendFailed(a.kind, a.error ?? t().noReason)}</Text>}
+        {more && (
+          <Box flexDirection="row" gap="sm" paddingLeft="md">
+            <Button key={`es${r.id}`} onPress={() => toggle($, editKey)}>{o.editSent}</Button>
+            <Button key={`ds${r.id}`} onPress={() => toggle($, delKey)}>{o.deleteSent}</Button>
+          </Box>
+        )}
+        {more && opened.includes(editKey) && 'Input' in ui && (
+          <Box width="100%" paddingLeft="md">
+            <ui.Input key={`et${r.id}`} rows={3} autoFocus value={r.body} placeholder={o.editSentPlaceholder} submitLabel={o.editSentSave}
+              onSubmit={(v: string) => { if (v.trim()) void editSent($, r, v.trim()) }} />
+          </Box>
+        )}
+        {more && opened.includes(delKey) && (
+          <Box flexDirection="row" gap="sm" alignItems="center" paddingLeft="md" flexWrap="wrap">
+            <Text size="caption" color="warning" wrap="wrap">{o.deleteAsk}</Text>
+            <Button key={`dy${r.id}`} variant="primary" onPress={() => deleteSent($, r)}>{o.deleteYes}</Button>
+            <Button key={`dn${r.id}`} plain onPress={() => toggle($, delKey)}>{o.deleteNo}</Button>
+          </Box>
+        )}
+      </Box>
+    )
+  }
 
   const undoRow = (x: UndoRow) => (
     <Box key={`ul${x.id}`} flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm" paddingY="xs">
