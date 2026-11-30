@@ -100,10 +100,13 @@ export function timeline($: Engine, ui: Els, s: Snapshot, opened: string[]) {
           <Box flexGrow={1} flexShrink={1}>
             <Text size="footnote" dimColor wrap="truncate-end">✉ {whoSent(r)} · {whatOf(r)}{r.kind === 'approve' ? '' : `${t().colon}${short(r.body, 60)}`}{t().gap}{ago(r.sentAt)}{edited ? ` · ${o.edited}` : ''}</Text>
           </Box>
-          {busy ? <Text size="caption" dimColor>{o.amending[a!.kind]}</Text>
-            : gone ? <Text size="caption" dimColor>{o.deleted}</Text>
-            : can ? <Button key={`ms${r.id}`} plain onPress={() => toggle($, moreKey)}>{more ? t().less : t().more}</Button>
-            : null}
+          {/* 右边这一格不让挤：状态字不换行，按钮不被压扁。 */}
+          <Box flexShrink={0}>
+            {busy ? <Text size="caption" dimColor>{o.amending[a!.kind]}</Text>
+              : gone ? <Text size="caption" dimColor>{o.deleted}</Text>
+              : can ? <Button key={`ms${r.id}`} plain onPress={() => toggle($, moreKey)}>{more ? t().less : t().more}</Button>
+              : null}
+          </Box>
         </Box>
         {a?.status === 'failed' && <Text size="caption" color="error" wrap="wrap">{o.amendFailed(a.kind, a.error ?? t().noReason)}</Text>}
         {more && (
