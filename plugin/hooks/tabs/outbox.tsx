@@ -97,7 +97,10 @@ export function sendingRow($: Engine, ui: Els, r: ReplyRow, now: number, fx?: Un
   const w = t().outbox
   const what = `${whatOf(r)}${r.kind === 'approve' ? '' : t().quote(short(r.body, 30))}`
   const open = canUndo(r, now)
-  const head = r.status === 'queued' && open ? w.countdown(secondsLeft(r, now)) : r.status === 'sent' ? w.sentState : w.sending
+  // 前面那几个字跟着撤回的结果走（文件可能还没刷新）：来不及了就是在发或发完了，撤回了就不再写几秒后发出。
+  const head = fx?.state === 'done' ? ''
+    : fx?.state === 'late' ? (r.status === 'sent' ? w.sentState : w.sending)
+    : r.status === 'queued' && open ? w.countdown(secondsLeft(r, now)) : r.status === 'sent' ? w.sentState : w.sending
   // 按钮那一格：撤回中、撤回的结果、能撤回、来不及了。刚点了发送、命令还没跑完的（还没排上队，没有 sendAt）先空着。
   const placing = r.status === 'sending' && r.sendAt === undefined
   const tail = placing ? null
@@ -111,7 +114,7 @@ export function sendingRow($: Engine, ui: Els, r: ReplyRow, now: number, fx?: Un
       <Box flexDirection="row" gap="sm" alignItems="center">
         <Box flexShrink={1}>
           <Text size="footnote" wrap="truncate-end">
-            <Text color={fx?.state === 'done' ? undefined : 'suggestion'} dimColor={fx?.state === 'done'}>{head}{t().colon}{what}</Text>
+            <Text color={fx?.state === 'done' ? undefined : 'suggestion'} dimColor={fx?.state === 'done'}>{head === '' ? what : `${head}${t().colon}${what}`}</Text>
             {banner && fx?.state !== 'done' && <Text dimColor>{' · '}{whoSent(r)}</Text>}
           </Text>
         </Box>

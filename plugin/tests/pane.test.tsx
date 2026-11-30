@@ -1153,6 +1153,7 @@ test('卡里那行：几秒后发出、点了撤回在按钮旁边写「已撤�
   expect(runs).toContain('reply undo 5')
   await want(ui, { type: 'Text', text: /已撤回，放回待发出了/ })
   expect(await ui.find({ key: 'ud5' })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /秒后发出/ })).toBeFalsy()
 })
 
 test('撤回来不及：引擎已经接手，按钮旁边写「来不及，已经发出去了」', async ($, on) => {
@@ -1161,6 +1162,9 @@ test('撤回来不及：引擎已经接手，按钮旁边写「来不及，已�
   expect(runs).toContain('reply undo 5')
   await want(ui, { type: 'Text', text: /来不及，已经发出去了/ })
   expect(await ui.find({ key: 'ud5' })).toBeFalsy()
+  // 文件还没刷新（还是 queued）：那行不再写「几秒后发出」，跟着结果写正在发。
+  await want(ui, { type: 'Text', text: /^正在发：回 Bob Chen/ })
+  expect(await ui.find({ type: 'Text', text: /秒后发出/ })).toBeFalsy()
 })
 
 test('撤回没成功（别的原因）：写出原因，按钮还在能再点', async ($, on) => {
