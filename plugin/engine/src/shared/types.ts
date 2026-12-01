@@ -83,7 +83,7 @@ export interface Reply {
   confirm?: { how: "panel" | "chat"; said?: string; at: string; hash?: string };
   // 主会话说你在会话里同意发了：等 chief 插件核对你那一轮真的说过话，再以你的名义发；核对不上就留着等你在面板上点。
   confirmAsk?: { at: string };
-  // 附的图（只有 Slack）：先发正文，再把图发到同一个地方。收下时已经复制进 drafts/images（见 images.ts）。
+  // 附的图（只有 Slack）：和正文合成一条发；gabriel-slack 不支持时先发正文，再把图发到同一个地方。收下时已经复制进 drafts/images（见 images.ts）。
   images?: ReplyImage[];
   // 发之前引擎查到这条要去的 PR 已经合了 / 关了，退回待发出等你看一眼（见 refs.ts 的 guardSend）。at 之后你再点发送就照发。
   prState?: { ref: string; state: "merged" | "closed"; at: string };
@@ -107,7 +107,8 @@ export interface Reply {
 }
 
 // 发出去落在哪。slack：对话和每一段的 ts（长消息会被切成几段）、附图的文件编号；github：评论所在的仓库（owner/repo）和评论编号。
-export type Posted = { source: "slack"; channel: string; ts: string[]; files?: string[] } | { source: "github"; repo: string; comment: number };
+// together：图和正文在同一条消息里（删这条连图一起删；改只改文字）。
+export type Posted = { source: "slack"; channel: string; ts: string[]; files?: string[]; together?: true } | { source: "github"; repo: string; comment: number };
 
 // 改、删已经发出去的那条：只有你在面板上点才行（带插件的钥匙）。pending 等引擎去办，working 正在办，done 办完了（doneAt），failed 没成（error）。
 // edit：text 是改后的正文，办完 body 换成它，原来的留在 previous。

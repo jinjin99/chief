@@ -188,7 +188,7 @@ describe("Slack、GitHub 那一层", () => {
         upload: async () => ({ id: "F1" }),
         delete: async (id: string) => {
           calls.push(`file ${id}`);
-          if (id === "F2") throw new Error("file_not_found");
+          if (id === "F2") throw new Error("cant_delete_file");
         },
       },
     };
@@ -196,7 +196,7 @@ describe("Slack、GitHub 那一层", () => {
     await plugin.start({ secrets: { cookie_d: "xoxd-x" }, deliver: async () => {}, threadSeen: () => false, status: () => {}, log: () => {} });
     expect((await plugin.send({ channel: "D1", ts: "1.0" }, "短", true)).chunks).toBeUndefined();
     expect((await plugin.send({ channel: "D1", ts: "1.0" }, "这一条很长很长", true)).chunks).toEqual(["9.0", "9.1"]);
-    expect(await plugin.deleteSent("D1", ["9.0", "9.1"], ["F1", "F2"])).toEqual(["F2：file_not_found"]);
+    expect(await plugin.deleteSent("D1", ["9.0", "9.1"], ["F1", "F2"])).toEqual(["F2：cant_delete_file"]);
     await plugin.editSent("D1", "9.0", "改好了", { text: "🤖 agent reply · confirmed by {self}", review: "confirmed" });
     expect(calls).toEqual([
       "delete D1 9.0", "delete D1 9.1", "file F1", "file F2",
