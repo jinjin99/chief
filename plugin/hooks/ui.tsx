@@ -104,6 +104,11 @@ export function tidy(text: string, links = false): string {
   return links ? gh : gh.replace(/\[([^\]\n]+)\]\((?:https?:\/\/[^\s)]+)\)/g, '$1')
 }
 
+// 一大段进展拆成几句：按换行、句号、分号断开（分号不留），给人一行一句地看。
+export function sentences(text: string): string[] {
+  return tidy(text).split(/\n+|(?<=[。；;])\s*/).map(x => x.replace(/^\s*[-*•·]\s*/, '').replace(/[；;]\s*$/, '').trim()).filter(Boolean)
+}
+
 export function gist(text: string, max = 70): string {
   const plain = text
     .split('\n').filter(l => !/^\s*\|/.test(l)).join(' ')

@@ -7,7 +7,7 @@ import type { SearchHit, Snapshot, ThingItemRow, ThingRow } from '../../types'
 import { clearSearch, finish, openSession, search, select, setTab, snooze, tell, toggle, wake } from '../actions'
 import { timeline } from './timeline'
 import { t as dict } from '../i18n'
-import { ago, annotateBox, annotateButton, awake, daysLeft, gist, live, md, short, snoozed, startOfToday, tidy, wakeLabel, type Els } from '../ui'
+import { ago, annotateBox, annotateButton, awake, daysLeft, gist, live, md, sentences, short, snoozed, startOfToday, tidy, wakeLabel, type Els } from '../ui'
 
 // 稍后再说的几个快捷选项：until 是 chief thing snooze 认的写法。
 // 名字在 i18n.ts 的 things.later / laterSay 里。
@@ -26,8 +26,8 @@ const LOG_SHOWN = 10
 // 整件事的成果先显示最近几条。
 const RESULTS_SHOWN = 3
 
-// 「现在」那段先显示多少字（长的点「全文」）。
-const NOW_CHARS = 140
+// 「现在」那段先显示几句（长的点「全文」）。
+const NOW_LINES = 4
 
 export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], found: { q: string; hits: SearchHit[]; error?: string } | null = null) {
   const { Box, Text, Button } = ui
@@ -94,6 +94,17 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
 
   const goSession = (t: ThingRow) => openSession($, t.session ?? '', t.title)
 
+  // 一段话分成几行：一句一行，不止一句时前面加「·」；max 给了就只显示前几句。
+  const lines = (key: string, text: string, opts: { dim?: boolean; max?: number } = {}) => {
+    const all = sentences(text)
+    const shown = opts.max === undefined ? all : all.slice(0, opts.max)
+    return (
+      <Box flexDirection="column">
+        {shown.map((x, i) => <Text key={`${key}-${i}`} size="footnote" dimColor={opts.dim} wrap="wrap">{all.length > 1 ? `· ${x}` : x}</Text>)}
+      </Box>
+    )
+  }
+
   // 子项：一行状态、标题、最近的进展（办完的不写进展），下面一行是它的成果（PR 链接这些）。
   const closedItem = (x: ThingItemRow) => x.status === 'done' || x.status === 'dropped'
   const itemRow = (t: ThingRow, x: ThingItemRow) => closedItem(x) ? (
@@ -106,14 +117,14 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
       {(x.results ?? []).length > 0 && <Box paddingLeft="md">{md(ui, tidy((x.results ?? []).join('；'), true), true)}</Box>}
     </Box>
   ) : (
-    // 没办完的：各自一个浅框（等别人的框是黄的），状态和标题一行，下面是进展，再下面是成果。
-    <Box key={`it${t.id}-${x.id}`} flexDirection="column" borderStyle="round" borderColor={x.status === 'waiting_others' ? 'warning' : 'inactive'} borderDimColor paddingX="sm" paddingY="xs">
+    // 没办完的：各自一个浅框（等别人的框是黄的），状态和标题一行，下面缩进写进展（一句一行），再下面是成果。
+    <Box key={`it${t.id}-${x.id}`} flexDirection="column" gap="xs" borderStyle="round" borderColor={x.status === 'waiting_others' ? 'warning' : 'inactive'} borderDimColor paddingX="md" paddingY="sm">
       <Text size="footnote" wrap="wrap">
         <Text color={x.status === 'waiting_others' ? 'warning' : undefined} dimColor={x.status !== 'waiting_others'}>{w.itemStatus[x.status]}{T.gap}</Text>
         <Text weight="semibold">{x.title}</Text>
       </Text>
-      {x.progress && <Text size="footnote" dimColor wrap="wrap">{gist(tidy(x.progress), 100)}</Text>}
-      {(x.results ?? []).length > 0 && md(ui, tidy((x.results ?? []).join('；'), true))}
+      {x.progress && <Box paddingLeft="md">{lines(`ip${t.id}-${x.id}`, x.progress, { dim: true })}</Box>}
+      {(x.results ?? []).length > 0 && <Box paddingLeft="md">{md(ui, tidy((x.results ?? []).join('；'), true))}</Box>}
     </Box>
   )
   // 历史进展：默认收着；点开新的在上，先显示 LOG_SHOWN 条，连着一样的只留一条。
@@ -187,7 +198,7 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     const fullKey = `now-t${t.id}`
     const histKey = `hist-t${t.id}`
     const nowText = fresh ? fresh.last : t.progress
-    const long = nowText.length > NOW_CHARS || nowText.includes('\n')
+    const long = sentences(nowText).length > NOW_LINES
     return (
       <Box flexDirection="column" gap="md">
         <Box flexDirection="column" gap="xs">
@@ -222,12 +233,12 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
         {nowText && block(fresh ? w.sessionSaid(ago(fresh.at)) : `${w.nowLabel} · ${ago(t.updatedAt)}`, (
           <Box flexDirection="column">
             {long && !opened.includes(fullKey)
-              ? <Text size="footnote" wrap="wrap">{gist(tidy(nowText), NOW_CHARS)}</Text>
-              : md(ui, tidy(nowText, true))}
+              ? lines(`now${t.id}`, nowText, { max: NOW_LINES })
+              : fresh ? md(ui, tidy(nowText, true)) : lines(`now${t.id}`, nowText)}
             {long && <Box flexDirection="row"><Button key={fullKey} plain onPress={() => toggle($, fullKey)}>{opened.includes(fullKey) ? T.less : w.fullText}</Button></Box>}
           </Box>
         ))}
-        {t.next && block(w.next, <Text size="footnote" wrap="wrap">{tidy(t.next)}</Text>)}
+        {t.next && block(w.next, lines(`nx${t.id}`, t.next))}
         {(t.items ?? []).length > 0 && block(w.items, (
           <Box flexDirection="column" gap="sm">
             {open.map(x => itemRow(t, x))}
