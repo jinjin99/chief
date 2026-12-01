@@ -1,15 +1,17 @@
 // 面板顶上：不正常的才说（引擎、主会话、来源、数据文件），三个页签加设置，刚做的能撤回，攒着的批注。
 // 钥匙被动过、主会话没在听这些要你动手的，在「要你」页里（inbox.ts）。
+// 规矩直接发的、你在会话里说发的回复：排着队时在这里出一条横条（每页都有），倒计时、能撤回。
 import type { EngineInterface as Engine } from 'claude-code'
 
 import { DATA_HEALTH } from '../../engine/src/shared/rules'
-import type { Snapshot } from '../../types'
+import type { Snapshot, UndoFx } from '../../types'
 import { clearBasket, sendBasket, setTab, unannotate, undo } from '../actions'
-import { inboxOf } from '../inbox'
+import { bannerOf, fxOf, inboxOf } from '../inbox'
 import { sourceName, t } from '../i18n'
 import { short, type Els } from '../ui'
+import { sendingRow } from './outbox'
 
-export function header($: Engine, ui: Els, s: Snapshot, said: string, current: string, basket: { key: string; label: string; text: string }[] = [], setupMissing = 0) {
+export function header($: Engine, ui: Els, s: Snapshot, said: string, current: string, basket: { key: string; label: string; text: string }[] = [], setupMissing = 0, undoing: Record<string, UndoFx> = {}, now = Date.now()) {
   const { Box, Text, Button } = ui
   const w = t().header
   const box = inboxOf(s)
@@ -17,7 +19,8 @@ export function header($: Engine, ui: Els, s: Snapshot, said: string, current: s
   const fresh = s.undo.find(x => !x.undone && x.kind !== 'mark' && Date.now() - Date.parse(x.at) < 120_000)
   // 提示是「时间|文字」：只显示最近 8 秒的。
   const bar = said.indexOf('|')
-  const noteText = bar > 0 && Date.now() - Number(said.slice(0, bar)) < 8000 ? said.slice(bar + 1) : ''
+  const noteText = bar > 0 && now - Number(said.slice(0, bar)) < 8000 ? said.slice(bar + 1) : ''
+  const sendingNow = bannerOf(s, undoing, now)
   const tabs: { key: 'now' | 'things' | 'policy'; label: string; n: number }[] = [
     { key: 'now', label: w.tabs.now, n: box.count },
     { key: 'things', label: w.tabs.things, n: 0 },
@@ -46,6 +49,12 @@ export function header($: Engine, ui: Els, s: Snapshot, said: string, current: s
           : <Button key="tab-setup" plain onPress={() => setTab($, 'setup')}>{setupMissing > 0 ? `${w.tabs.setup} ${setupMissing}` : w.tabs.setup}</Button>}
       </Box>
       {noteText !== '' && <Text size="footnote" color="suggestion">{noteText}</Text>}
+      {sendingNow.length > 0 && (
+        <Box key="send-banner" flexDirection="column" borderStyle="round" borderColor="warning" paddingX="md" paddingY="xs" gap="xs">
+          <Text size="caption" weight="semibold">{t().outbox.bannerTitle}</Text>
+          {sendingNow.map(r => sendingRow($, ui, r, now, fxOf(undoing, r.id, now), true))}
+        </Box>
+      )}
       {fresh && (
         <Box flexDirection="row" gap="sm" alignItems="center">
           <Box flexShrink={1}><Text size="footnote" wrap="truncate-end"><Text dimColor>{w.justDid}</Text>{fresh.label}</Text></Box>

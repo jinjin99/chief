@@ -83,7 +83,7 @@ export interface Reply {
   confirm?: { how: "panel" | "chat"; said?: string; at: string; hash?: string };
   // 主会话说你在会话里同意发了：等 chief 插件核对你那一轮真的说过话，再以你的名义发；核对不上就留着等你在面板上点。
   confirmAsk?: { at: string };
-  // 附的图（只有 Slack）：先发正文，再把图发到同一个地方。收下时已经复制进 drafts/images（见 images.ts）。
+  // 附的图（只有 Slack）：和正文合成一条发；gabriel-slack 不支持时先发正文，再把图发到同一个地方。收下时已经复制进 drafts/images（见 images.ts）。
   images?: ReplyImage[];
   // 发之前引擎查到这条要去的 PR 已经合了 / 关了，退回待发出等你看一眼（见 refs.ts 的 guardSend）。at 之后你再点发送就照发。
   prState?: { ref: string; state: "merged" | "closed"; at: string };
@@ -100,6 +100,26 @@ export interface Reply {
   feedback?: string;
   at: string;
   url?: string;
+  // 发出去落在哪（改、删发出去的那条用；旧版引擎发的没有）。
+  posted?: Posted;
+  // 你在面板上让改 / 删发出去的那条（见 Amend）。
+  amend?: Amend;
+}
+
+// 发出去落在哪。slack：对话和每一段的 ts（长消息会被切成几段）、附图的文件编号；github：评论所在的仓库（owner/repo）和评论编号。
+// together：图和正文在同一条消息里（删这条连图一起删；改只改文字）。
+export type Posted = { source: "slack"; channel: string; ts: string[]; files?: string[]; together?: true } | { source: "github"; repo: string; comment: number };
+
+// 改、删已经发出去的那条：只有你在面板上点才行（带插件的钥匙）。pending 等引擎去办，working 正在办，done 办完了（doneAt），failed 没成（error）。
+// edit：text 是改后的正文，办完 body 换成它，原来的留在 previous。
+export interface Amend {
+  kind: "edit" | "delete";
+  status: "pending" | "working" | "done" | "failed";
+  at: string;
+  text?: string;
+  previous?: string;
+  error?: string;
+  doneAt?: string;
 }
 
 export interface RepliesFile {
@@ -227,10 +247,10 @@ export interface SearchHit {
 
 // dispatch：派人去办（送进在做这件事的会话，没有就开新会话）；
 // note：只记下（记进事情的进展，不派活、不打扰你）；ignore：忽略；
-// approve：直接 approve 消息里的 PR（走待发出，规矩允许就直接发，5 秒可撤回）；
+// approve：直接 approve 消息里的 PR（走待发出，规矩允许就直接发，撤回期内可撤回）；
 // command：当成你的指令（你在 Slack 上给自己发的话）。
 export type Handle = "dispatch" | "note" | "ignore" | "approve" | "command";
-// ask：回复先给你确认；auto：规矩允许直接发（发前仍有 5 秒能撤回）。
+// ask：回复先给你确认；auto：规矩允许直接发（发前仍能撤回）。
 export type ReplyMode = "ask" | "auto";
 
 export interface Proposal {
@@ -279,7 +299,7 @@ export interface Policy {
   style: string[];
   // 固定回复：一字不差是这几句之一的回复，引擎允许直接发（署名 not reviewed）。别的文字规矩只管怎么写，不能放行直接发。
   quick: string[];
-  // 白名单：回这些人的话不用你确认，直接发（仍有 5 秒能撤回）。写 Slack 用户编号（U…），或完整的显示名（一字不差，不分大小写）。
+  // 白名单：回这些人的话不用你确认，直接发（发前仍能撤回）。写 Slack 用户编号（U…），或完整的显示名（一字不差，不分大小写）。
   trusted: string[];
   // 一定问我：这些人（Slack 用户编号、完整显示名）、这些对话（频道 / 私信编号）的回复，不管别的规矩怎么写，引擎都不直接发。比白名单优先。
   askAlways: string[];
@@ -389,6 +409,8 @@ export interface Doctor {
   digest: { morning: string | null; evening: string | null };
   // 分诊用的模型；off：关了分诊，事件都直接交给主会话。旧引擎没有这一项。
   triage?: "haiku" | "sonnet" | "opus" | "off";
+  // 点了发送以后几秒内能撤回（config.json 的 undoSeconds）。旧引擎没有。
+  undoSeconds?: number;
 }
 
 // ── 提到的 PR 现在什么样（refs.json，引擎写，见 refs.ts）──

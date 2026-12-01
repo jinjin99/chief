@@ -1,4 +1,4 @@
-// 照搬 aide 的 channels/src/slack/plugin.ts（去掉加表情）。发消息只由引擎在你确认（或规矩允许、过了 5 秒撤回期）之后调用。
+// 照搬 aide 的 channels/src/slack/plugin.ts（去掉加表情）。发消息只由引擎在你确认（或规矩允许、过了撤回期）之后调用。
 // Slack 插件：用 gabriel-slack 的会话 cookie 连 Slack 客户端协议。
 // 不需要建 Slack 应用、不需要公网地址、不需要 OAuth。
 // gabriel-slack 管连接、重连、令牌刷新、事件 hydration（人名频道名解析）。
@@ -48,12 +48,35 @@ export interface GabrielClientLike {
   onError(handler: (err: Error, evt?: unknown) => void): void;
   start(): Promise<void>;
   stop(options?: { drainMs?: number }): Promise<void>;
-  chat: { send(opts: { channel: string; markdown: string; threadTs?: string; attribution?: SlackAttribution }): Promise<{ channel: string; ts: string }> };
+  // chunkTs：长消息被切成了几段，每段的 ts（第一段就是 ts）。update / delete：改、删发出去的那条（老的假客户端没有）。
+  chat: {
+    send(opts: { channel: string; markdown: string; threadTs?: string; attribution?: SlackAttribution }): Promise<{ channel: string; ts: string; chunkTs?: string[] }>;
+    update?(opts: { channel: string; ts: string; markdown: string; attribution?: SlackAttribution }): Promise<unknown>;
+    delete?(opts: { channel: string; ts: string }): Promise<void>;
+  };
   // 按编号查人（查 @ 了谁的名字、发消息的账号是不是机器人账号用）；老的假客户端没有。
   readonly users?: { resolve(ids: string[]): Promise<Array<{ id: string; name?: string; displayName?: string; handle?: string; isBot?: boolean } | null>> };
   reactions: { add(opts: { channel: string; ts: string; emoji: string }): Promise<void> };
   // 传图（回复附图用）：传完分享到 channel（有 threadTs 就进那个 thread）。老的假客户端没有。
-  readonly files?: { upload(opts: { filename: string; content: Uint8Array; mimeType?: string; channel?: string; threadTs?: string }): Promise<unknown> };
+  // uploadMany：几张图和正文合成一条消息（gabriel-slack 0.10.0 起有的 files.uploadMany，见 sendTogether）；没有（旧版、测试里的假客户端），就先发正文、再一张图一条。
+  readonly files?: {
+    upload(opts: { filename: string; content: Uint8Array; mimeType?: string; channel?: string; threadTs?: string }): Promise<unknown>;
+    uploadMany?(opts: {
+      channel: string;
+      threadTs?: string;
+      markdown: string;
+      attribution?: SlackAttribution;
+      files: { filename: string; content: Uint8Array; mimeType?: string }[];
+    }): Promise<{ files: { id?: string }[]; ts?: string }>;
+    delete?(fileId: string): Promise<void>;
+  };
+}
+
+// 回复里附的一张图（drafts/images 里那份）。
+export interface ImageLike {
+  file: string;
+  name: string;
+  mime: string;
 }
 
 // 发出去落在哪：附的图跟着正文发到同一个对话、同一个 thread。
@@ -62,10 +85,27 @@ export interface SentTo {
   channel: string;
   // 正文这条消息自己的 ts。
   ts: string;
+  // 正文太长被切成了几段：每段的 ts（第一段就是 ts）。没切就没有。
+  chunks?: string[];
   // 正文发在哪个 thread 里；正文是对话里的顶层消息就没有。
   threadTs?: string;
   // 私信、群聊（不是频道）：正文直接回在对话里时，图紧跟在下面就和正文在一起，不用进 thread。
   direct?: boolean;
+}
+
+// 带图的回复发完的样子：正文落在哪（SentTo），加上图的结果。
+export interface Delivered extends SentTo {
+  // 传上去的图的文件编号（删这条时一起删）。
+  files?: string[];
+  // 图和正文在同一条消息里（files.uploadMany）；没有就是先发正文、再一张图一条。
+  together?: boolean;
+  // 没发上的图：名字和原因。
+  imagesFailed?: string[];
+}
+
+// 被切成了几段才记 chunks（第一段之外还有别的）。
+function chunksOf(res: { ts: string; chunkTs?: string[] }): { chunks?: string[] } {
+  return res.chunkTs && res.chunkTs.length > 1 ? { chunks: [...res.chunkTs] } : {};
 }
 
 // 附的图发进哪个 thread（没有就是对话里的顶层）：
@@ -118,6 +158,15 @@ export const describeSendError = (e: unknown): string => {
   if (typeof code === "string" && MAYBE_SENT_CODES.has(code)) return msg().replyMaybeSent(raw.slice(0, 120));
   return raw.slice(0, 200);
 };
+
+// files.uploadMany 抛的错里，哪些说明那条消息可能已经发出去了：分享那一步（files.completeUpload）超时、服务器出错、被取消。
+// 传图那一步的错带「file 2 of 3 (b.png): …」开头，那时什么都还没分享；参数不对、正文太长也是发之前就拦下的。
+export function mayHaveShared(e: unknown): boolean {
+  const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+  const message = e instanceof Error ? e.message : String(e);
+  if (/^file \d+ of \d+ \(/.test(message)) return false;
+  return typeof code === "string" && MAYBE_SENT_CODES.has(code);
+}
 
 // 验一个 Cookie。domain：它登的工作区（子域名）；换得到 token 就有，SSO 没走完也有，登录窗口靠它跳到工作区地址。
 export const checkSlackCookie = async (cookieD: string): Promise<CheckCookieResult & { domain?: string }> => {
@@ -235,7 +284,8 @@ export class SlackPlugin implements ChannelPlugin {
 
   // 主动发一条新消息：to 是用户编号（U…）、邮箱、或频道编号（C… / G… / D…）。发给人就先打开和他的私信。
   // threadTs：发到频道里某条帖子的 thread 里（别人的帖子也行）。attribution：正文上方的署名行（不给就不加）。
-  async sendNew(to: string, text: string, threadTs?: string, attribution: SlackAttribution = false): Promise<SentTo> {
+  // images：附的图，和正文合成一条发（见 post）。
+  async sendNew(to: string, text: string, threadTs?: string, attribution: SlackAttribution = false, images: readonly ImageLike[] = []): Promise<Delivered> {
     const client = this.client;
     if (!client?.core) throw new Error("Slack 还没连上");
     let channel = to;
@@ -249,37 +299,124 @@ export class SlackPlugin implements ChannelPlugin {
       if (!opened.channel?.id) throw new Error("打不开和对方的私信");
       channel = opened.channel.id;
     }
-    const res = await client.chat.send({ channel, markdown: text, ...(threadTs ? { threadTs } : {}), attribution });
-    return { ref: `${res.channel}:${res.ts}`, channel: res.channel, ts: res.ts, ...(threadTs ? { threadTs } : {}), ...(channel.startsWith("D") ? { direct: true } : {}) };
+    return this.post(channel, threadTs, channel.startsWith("D"), text, attribution, images);
   }
 
   // 在一条消息所在的线程里回一句，以你本人的身份。target 是那条消息交来时的 replyTarget；text 原样发。
   // inThread：回到对方那条消息的 thread 里；否则直接回在对话里（放哪由引擎按规矩定）。attribution：正文上方的署名行（不给就不加）。
-  async send(target: Readonly<Record<string, string>>, text: string, inThreadOf = true, attribution: SlackAttribution = false): Promise<SentTo> {
-    const client = this.client;
-    if (!client) throw new Error("Slack 还没连上");
+  async send(target: Readonly<Record<string, string>>, text: string, inThreadOf = true, attribution: SlackAttribution = false, images: readonly ImageLike[] = []): Promise<Delivered> {
+    if (!this.client) throw new Error("Slack 还没连上");
     const channel = target.channel!;
     const inThread = target.thread_ts ?? (inThreadOf ? target.ts : undefined);
-    const res = await client.chat.send({ channel, markdown: text, ...(inThread ? { threadTs: inThread } : {}), attribution });
     const direct = target.audience ? target.audience !== "channel" : channel.startsWith("D");
-    return { ref: `${res.channel}:${res.ts}`, channel: res.channel, ts: res.ts, ...(inThread ? { threadTs: inThread } : {}), ...(direct ? { direct: true } : {}) };
+    return this.post(channel, inThread, direct, text, attribution, images);
   }
 
-  // 图要和正文在一起，发到哪由 imageThreadOf 定。返回没发上的（名字和原因）；全发上了是空的。
-  // 一张一条：gabriel-slack 的 files.upload 一次只分享一个文件，几张合成一条要它支持了才行。
-  async sendImages(to: SentTo, images: readonly { file: string; name: string; mime: string }[]): Promise<string[]> {
+  // 发正文，有图就带上。gabriel-slack 有 files.uploadMany：图和正文合成一条（sendTogether）；
+  // 没有、或者合不成（正文太长、Slack 不收这种写法、哪张图没传上）：先发正文，再一张图一条（sendImages）。
+  private async post(channel: string, threadTs: string | undefined, direct: boolean, text: string, attribution: SlackAttribution, images: readonly ImageLike[]): Promise<Delivered> {
+    const client = this.client;
+    if (!client) throw new Error("Slack 还没连上");
+    const where = { ...(threadTs ? { threadTs } : {}), ...(direct ? { direct: true as const } : {}) };
+    if (images.length > 0 && client.files?.uploadMany) {
+      const together = await this.sendTogether(channel, threadTs, text, attribution, images);
+      if (together) return { ...together, ...where };
+    }
+    const res = await client.chat.send({ channel, markdown: text, ...(threadTs ? { threadTs } : {}), attribution });
+    const sent: SentTo = { ref: `${res.channel}:${res.ts}`, channel: res.channel, ts: res.ts, ...chunksOf(res), ...where };
+    if (images.length === 0) return sent;
+    // 正文已经发出去了：图没发上也不算整条失败（重发会把正文再发一遍），交回去记在 error 里给你看。
+    const files: string[] = [];
+    const failed = await this.sendImages(sent, images, files);
+    return { ...sent, ...(files.length > 0 ? { files } : {}), ...(failed.length > 0 ? { imagesFailed: failed } : {}) };
+  }
+
+  // 图和正文合成一条（files.uploadMany）。返回 null：什么都没发出去，可以改成分开发。
+  // 可能已经发出去了（分享那一步超时、服务器出错）就照样抛错，别再发一遍：交给引擎记成「可能发出去了，去 Slack 看一眼」。
+  private async sendTogether(channel: string, threadTs: string | undefined, text: string, attribution: SlackAttribution, images: readonly ImageLike[]): Promise<Delivered | null> {
+    const files = this.client!.files!;
+    let out: { files: { id?: string }[]; ts?: string };
+    try {
+      out = await files.uploadMany!.call(files, {
+        channel,
+        ...(threadTs ? { threadTs } : {}),
+        markdown: text,
+        attribution,
+        files: images.map((i) => ({ filename: i.name, content: readFileSync(i.file), mimeType: i.mime })),
+      });
+    } catch (error) {
+      if (mayHaveShared(error)) throw error;
+      this.context?.log(`图和正文没合成一条，分开发：${error instanceof Error ? error.message.slice(0, 160) : String(error)}`);
+      return null;
+    }
+    const ids = out.files.map((f) => f.id).filter((id): id is string => typeof id === "string" && id.length > 0);
+    // 这条消息的 ts：库从返回里、或者自己的回声里拿；都没拿到就去问 Slack 第一张图分享在哪。
+    const ts = out.ts ?? (ids[0] ? await this.shareTsOf(ids[0], channel) : undefined);
+    if (!ts) this.context?.log(`图和正文发出去了，但没拿到这条消息的编号：面板上改不了、删不了它（文件 ${ids.join(", ")}）`);
+    return { ref: ts ? `${channel}:${ts}` : "", channel, ts: ts ?? "", files: ids, together: true };
+  }
+
+  // 一个文件分享在 channel 里的那条消息的 ts（files.info 的 shares）。查不到就没有。
+  private async shareTsOf(fileId: string, channel: string): Promise<string | undefined> {
+    const core = this.client?.core;
+    if (!core) return undefined;
+    try {
+      const res = (await core.callWebApi("files.info", { file: fileId }, { reason: "chief-share-ts" })) as { file?: { shares?: Record<string, Record<string, { ts?: unknown }[]>> } };
+      for (const kind of ["public", "private"]) {
+        const ts = res.file?.shares?.[kind]?.[channel]?.[0]?.ts;
+        if (typeof ts === "string" && /^\d+\.\d+$/.test(ts)) return ts;
+      }
+    } catch {
+      // 查不到就算了：消息已经发出去了，只是之后改删不了。
+    }
+    return undefined;
+  }
+
+  // 分开发时的图：要和正文在一起，发到哪由 imageThreadOf 定。返回没发上的（名字和原因）；全发上了是空的。
+  // 一张一条：files.upload 一次只分享一个文件（合成一条见 sendTogether）。
+  // uploaded：传上去的文件编号放进来（之后删这条时一起删）。
+  async sendImages(to: SentTo, images: readonly ImageLike[], uploaded: string[] = []): Promise<string[]> {
     const files = this.client?.files;
     if (!files) return images.map((i) => `${i.name}：这个 Slack 连接传不了文件`);
     const threadTs = imageThreadOf(to);
     const failed: string[] = [];
     for (const img of images) {
       try {
-        await files.upload({ filename: img.name, content: readFileSync(img.file), mimeType: img.mime, channel: to.channel, ...(threadTs ? { threadTs } : {}) });
+        const info = await files.upload({ filename: img.name, content: readFileSync(img.file), mimeType: img.mime, channel: to.channel, ...(threadTs ? { threadTs } : {}) });
+        const id = (info as { id?: unknown } | null)?.id;
+        if (typeof id === "string" && id) uploaded.push(id);
       } catch (error) {
         failed.push(`${img.name}：${error instanceof Error ? error.message.slice(0, 120) : String(error)}`);
       }
     }
     return failed;
+  }
+
+  // 改发出去的那条（你在面板上点的）。只改得了一段：被切成几段的，引擎先拦下。attribution：照发的时候那样加署名行。
+  async editSent(channel: string, ts: string, text: string, attribution: SlackAttribution = false): Promise<void> {
+    const update = this.client?.chat.update;
+    if (!update) throw new Error("Slack 还没连上，或者这个连接改不了消息");
+    await update.call(this.client!.chat, { channel, ts, markdown: text, attribution });
+  }
+
+  // 删发出去的那条：每一段都删；附的图也删，图删不掉不算整条失败，返回没删掉的（名字和原因）。
+  async deleteSent(channel: string, ts: readonly string[], files: readonly string[] = []): Promise<string[]> {
+    const chat = this.client?.chat;
+    if (!chat?.delete) throw new Error("Slack 还没连上，或者这个连接删不了消息");
+    for (const t of ts) await chat.delete({ channel, ts: t });
+    const left: string[] = [];
+    const del = this.client?.files?.delete;
+    for (const f of files) {
+      try {
+        if (!del) throw new Error("这个连接删不了文件");
+        await del.call(this.client!.files, f);
+      } catch (error) {
+        // 删消息时 Slack 可能已经把图一起删了：不算没删掉。
+        if (/file_not_found|file_deleted/.test(error instanceof Error ? error.message : String(error))) continue;
+        left.push(`${f}：${error instanceof Error ? error.message.slice(0, 120) : String(error)}`);
+      }
+    }
+    return left;
   }
 
   // ── 收消息 ──

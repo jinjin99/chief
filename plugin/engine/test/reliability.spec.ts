@@ -162,9 +162,9 @@ describe("格式升级", () => {
 });
 
 describe("config.json", () => {
-  it("没有文件：默认值就是原来写死的那些", () => {
+  it("没有文件：默认值（撤回期从 5 秒改成了 10 秒）", () => {
     expect(loadConfig()).toEqual({ config: defaultConfig(), problems: [] });
-    expect(defaultConfig()).toMatchObject({ pollMinutes: 5, firstLookbackHours: 24, missedMinutes: 10, hubDownMinutes: 5, nagMinutes: 30, keepDays: 7, undoSeconds: 5, items: { github: 50, jira: 50 }, slackCatchUpHours: 48, logMaxMB: 10, locale: "zh", quietHours: null, digest: { morning: null, evening: null } });
+    expect(defaultConfig()).toMatchObject({ pollMinutes: 5, firstLookbackHours: 24, missedMinutes: 10, hubDownMinutes: 5, nagMinutes: 30, keepDays: 7, undoSeconds: 10, items: { github: 50, jira: 50 }, slackCatchUpHours: 48, logMaxMB: 10, locale: "zh", quietHours: null, digest: { morning: null, evening: null } });
   });
 
   it("不认得的键不管；值不对用默认的、超出范围取边界，每个说一句", () => {
@@ -198,9 +198,9 @@ describe("config.json", () => {
   });
 
   it("chief config 打出生效的值，chief config set 改", () => {
-    expect(JSON.parse(chief("config")).undoSeconds).toBe(5);
-    chief("config", "set", "undoSeconds", "10");
     expect(JSON.parse(chief("config")).undoSeconds).toBe(10);
+    chief("config", "set", "undoSeconds", "20");
+    expect(JSON.parse(chief("config")).undoSeconds).toBe(20);
     expect(chiefFails("config", "set", "nope", "1")).toMatch(/没有 nope/);
   });
 });
