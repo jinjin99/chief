@@ -38,7 +38,7 @@ export function ruleOf(pp: Policy, target: string): ScenarioRule {
 }
 
 export function ruleLine(r: ScenarioRule): string {
-  const replyPart = r.handle === "ignore" || r.handle === "note" ? "" : `；${r.handle === "approve" ? (r.reply === "auto" ? "不用问我（5 秒可撤回）" : "approve 前先问我") : MODES[r.reply]}`;
+  const replyPart = r.handle === "ignore" || r.handle === "note" ? "" : `；${r.handle === "approve" ? (r.reply === "auto" ? "不用问我（发前能撤回）" : "approve 前先问我") : MODES[r.reply]}`;
   return `${HANDLES[r.handle]}${replyPart}${r.brief ? `；交代：${r.brief}` : ""}`;
 }
 

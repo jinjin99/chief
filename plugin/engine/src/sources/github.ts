@@ -252,7 +252,7 @@ export class GitHubSource implements Source {
     return out;
   }
 
-  // —— 写：只在你确认了（或规矩允许、过了 5 秒撤回期）之后由引擎调用 ——
+  // —— 写：只在你确认了（或规矩允许、过了撤回期）之后由引擎调用 ——
 
   // approve 一个 PR（以你本人的身份）。
   async approve(ref: string, body: string, signal: AbortSignal): Promise<{ url: string | null; ref: string }> {

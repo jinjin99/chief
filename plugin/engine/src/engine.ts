@@ -1,6 +1,6 @@
 // chief 的后台引擎：收 Slack（推送）、每 5 分钟拉一次 GitHub / Jira / Notion，
 // 跟你有关、要你处理的写进 events.jsonl，消息中心（Claude App 里的会话）用 Monitor 盯着这个文件。
-// 引擎不碰 Claude。往外发的只有一种：你点了发送（或规矩允许）、过了 5 秒撤回期的回复（replies.json 里 queued 的）。
+// 引擎不碰 Claude。往外发的只有一种：你点了发送（或规矩允许）、过了撤回期（undoSeconds）的回复（replies.json 里 queued 的）。
 // 日志不写密钥和消息原文。
 import { execFile } from "node:child_process";
 import { readFileSync, watch as fsWatch, type FSWatcher } from "node:fs";

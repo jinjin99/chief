@@ -4,7 +4,7 @@
 //     不挂在事情上的回复各自一张。
 // 纯函数：只看 Snapshot 和现在几点，测得到。
 import { DATA_HEALTH } from '../engine/src/shared/rules'
-import type { AskRow, ReplyRow, Snapshot, ThingRow } from '../types'
+import type { AskRow, ReplyRow, Snapshot, ThingRow, UndoFx } from '../types'
 import { daysLeft, live, snoozed, startOfToday } from './ui'
 
 // 点了发送、命令还没跑完的回复（回复号 → 点的时间）超过这么久还没跑完就不再算（命令卡死、会话重启）。
@@ -17,6 +17,40 @@ export function overlaySending(replies: ReplyRow[], clicked: Record<string, numb
     const at = clicked[String(r.id)]
     return at !== undefined && now - at < SENDING_MS && (r.status === 'pending' || r.status === 'failed') ? { ...r, status: 'sending' } : r
   })
+}
+
+// ── 发出前的撤回 ──
+// 排队的回复到 sendAt 引擎才发（引擎每秒看一次，到点先标成 sending）。面板自己按 sendAt 倒计时，不等文件刷新：
+// 离 sendAt 不到 TOO_LATE_MS 就不给撤回按钮了（命令跑一趟、引擎随时接手，这时点多半撤不回）。
+export const TOO_LATE_MS = 500
+// 撤回的结果（已撤回、来不及）在按钮旁边留几秒；撤回中的命令卡住了，这么久以后也不再算。
+export const UNDO_FX_MS = 8_000
+
+// 规矩直接发的、你在会话里说「发」的：排队时你多半不在那张卡前，放到每页顶上的横条里。你在面板上点的发送，就在卡片里那一行。
+export function inBanner(r: ReplyRow): boolean {
+  return r.by === 'policy' || r.confirm?.how === 'chat'
+}
+
+// 还能不能撤回：排着队，离发出还有 TOO_LATE_MS 以上。
+export function canUndo(r: ReplyRow, now: number): boolean {
+  return r.status === 'queued' && r.sendAt !== undefined && Date.parse(r.sendAt) - now > TOO_LATE_MS
+}
+
+// 还有几秒发出（向上取整，最少 0）。
+export function secondsLeft(r: ReplyRow, now: number): number {
+  return r.sendAt === undefined ? 0 : Math.max(0, Math.ceil((Date.parse(r.sendAt) - now) / 1000))
+}
+
+// 这条回复点过撤回、结果还在显示的时间里：撤回中（命令还在跑，最多 SENDING_MS）、撤回的结果（UNDO_FX_MS）。
+export function fxOf(undoing: Record<string, UndoFx>, id: number, now: number): UndoFx | undefined {
+  const x = undoing[String(id)]
+  if (!x) return undefined
+  return now - x.at < (x.state === 'pending' ? SENDING_MS : UNDO_FX_MS) ? x : undefined
+}
+
+// 顶上横条里的回复：替你排队的（规矩直接发、你在会话里说发的），和刚在横条里点过撤回、结果还在显示的。
+export function bannerOf(s: Pick<Snapshot, 'replies'>, undoing: Record<string, UndoFx>, now: number): ReplyRow[] {
+  return s.replies.filter(r => ((r.status === 'queued' || r.status === 'sending') && inBanner(r)) || fxOf(undoing, r.id, now)?.banner === true)
 }
 
 export type SysItem =
@@ -39,7 +73,7 @@ export type Card = {
   closed: AskRow[]
   // 等你确认的、没发出去的。
   replies: ReplyRow[]
-  // 正在发的（5 秒内能撤回）。
+  // 正在发的（撤回期内能撤回）；你在卡里点了撤回却来不及、刚发出去的，也在这留几秒。规矩直接发的在顶上横条（bannerOf）。
   sending: ReplyRow[]
   // 越小越急：0 会话等你点、1 过期或今天截止、2 有回复没发出去、3 两天内截止、4 其余。
   rank: number
@@ -53,7 +87,8 @@ export const REOPEN_MS = 120_000
 
 const SOURCE_FAILS = 2
 
-export function inboxOf(s: Snapshot, now = Date.now()): Inbox {
+// undoing：你在卡片里点的撤回。来不及、已经发出去的那条，结果显示的这几秒里还留在卡上，不然一闪就没了。
+export function inboxOf(s: Snapshot, now = Date.now(), undoing: Record<string, UndoFx> = {}): Inbox {
   const system: SysItem[] = []
   const lastKey = s.keyAlerts.at(-1)
   if (lastKey) system.push({ kind: 'key', at: lastKey.at, what: lastKey.what })
@@ -109,7 +144,8 @@ export function inboxOf(s: Snapshot, now = Date.now()): Inbox {
     const t = thingOf(r.thing)
     const c = t ? ofThing(t) : null
     if (r.status === 'pending' || r.status === 'failed') (c ?? card(`r${r.id}`, null)).replies.push(r)
-    else if (r.status === 'queued' || r.status === 'sending') (c ?? card(`r${r.id}`, null)).sending.push(r)
+    else if ((r.status === 'queued' || r.status === 'sending') && !inBanner(r)) (c ?? card(`r${r.id}`, null)).sending.push(r)
+    else if (r.status === 'sent' && fxOf(undoing, r.id, now)?.banner === false) (c ?? card(`r${r.id}`, null)).sending.push(r)
   }
 
   const cards = [...byKey.values()].filter(c => c.waiting || c.asks.length > 0 || c.closed.length > 0 || c.replies.length > 0 || c.sending.length > 0)

@@ -7,7 +7,7 @@ export const HANDLE_LABELS: Readonly<Record<Handle, string>> = {
 };
 
 // chief rules 里的说法（长）和面板下拉里的说法（短）。
-export const REPLY_MODE_LABELS: Readonly<Record<ReplyMode, string>> = { ask: "回复先给我确认", auto: "回复直接发（发前 5 秒可撤回）" };
+export const REPLY_MODE_LABELS: Readonly<Record<ReplyMode, string>> = { ask: "回复先给我确认", auto: "回复直接发（发前能撤回）" };
 export const REPLY_MODE_SHORT: Readonly<Record<ReplyMode, string>> = { ask: "对外先问我", auto: "对外直接发" };
 
 export const EXPECT_LABELS: Readonly<Record<Expect, string>> = { dispatch: "派人去办", note: "只记下", ignore: "忽略", ask: "问你" };

@@ -1,13 +1,15 @@
-// 等你确认的回复（画在「要你」页的事情卡里）：改了再发、不发、让它重写；发送后 5 秒内能撤回。发出去的进进度页的「最近」。
+// 等你确认的回复（画在「要你」页的事情卡里）：改了再发、不发、让它重写；发送后倒计时结束前能撤回（规矩直接发的在顶上横条撤）。发出去的进进度页的「最近」。
 import type { EngineInterface as Engine } from 'claude-code'
 
 import { DEFAULT_PLACEMENT, DEFAULT_SIGNATURE, placementOf } from '../../engine/src/shared/rules'
-import type { ReplyRow, Snapshot } from '../../types'
-import { act, openImage, redo, send, setEdit, toggle } from '../actions'
+import type { ReplyRow, Snapshot, UndoFx } from '../../types'
+import { act, openImage, redo, send, setEdit, toggle, undoSend } from '../actions'
 import { sourceName, t } from '../i18n'
+import { canUndo, secondsLeft } from '../inbox'
 import { ago, md, prFlags, short, whatOf, type Els } from '../ui'
 
-export function replyCard($: Engine, ui: Els, s: Snapshot, edit: Record<string, string>, opened: string[], r: ReplyRow) {
+// fx：这条刚在卡里撤回过（done）：顶上说一句，免得你以为它还会发。
+export function replyCard($: Engine, ui: Els, s: Snapshot, edit: Record<string, string>, opened: string[], r: ReplyRow, fx?: UndoFx) {
   const { Box, Text, Button } = ui
   const w = t().outbox
   const th = s.things.find(x => x.id === r.thing)
@@ -36,6 +38,7 @@ export function replyCard($: Engine, ui: Els, s: Snapshot, edit: Record<string, 
   return (
     <Box key={`r${r.id}`} flexDirection="column" gap="xs" marginTop="xs">
       <Text wrap="wrap"><Text color={r.status === 'failed' ? 'error' : undefined}>✉ </Text><Text weight="semibold">{approve ? t().reply.approve(r.target.ref ?? '') : r.kind === 'message' ? t().reply.message(who) : t().reply.reply(who)}</Text><Text size="caption" dimColor>{t().gap}{meta}</Text><Text size="caption" color={old ? 'warning' : undefined} dimColor={!old}>{' · '}{t().refs.written(ago(r.at))}</Text></Text>
+      {fx?.state === 'done' && <Text size="footnote" color="success" wrap="wrap">✓ {w.justUndone}</Text>}
       {r.context.said !== '' && <Text size="footnote" dimColor wrap="truncate-end">{short(r.context.who ?? w.them, 16)}{t().colon}{short(r.context.said, 160)}</Text>}
       {r.status === 'failed' && <Text size="footnote" color="error" wrap="wrap">{w.notSent(r.error ?? t().noReason)}</Text>}
       {flags.map((f, i) => <Text key={`pf${r.id}-${i}`} size="footnote" color="warning" wrap="wrap">{f}</Text>)}
@@ -86,14 +89,39 @@ export function replyCard($: Engine, ui: Els, s: Snapshot, edit: Record<string, 
   )
 }
 
-// 正在发的（5 秒内）：一行，能撤回。
-export function sendingRow($: Engine, ui: Els, r: ReplyRow) {
+// 排着队、正在发的一行：几秒后发出（面板自己按 sendAt 倒计时）、撤回按钮；到点前一点按钮换成「来不及了」，点不了。
+// 点了撤回：按钮的位置先写「撤回中…」，命令跑完写结果（已撤回 / 来不及，已经发出去了 / 没撤成的原因），留几秒。
+// banner：画在顶上横条里（规矩直接发的、你在会话里说发的），后面带一句谁让发的。
+export function sendingRow($: Engine, ui: Els, r: ReplyRow, now: number, fx?: UndoFx, banner = false) {
   const { Box, Text, Button } = ui
   const w = t().outbox
+  const what = `${whatOf(r)}${r.kind === 'approve' ? '' : t().quote(short(r.body, 30))}`
+  const open = canUndo(r, now)
+  // 前面那几个字跟着撤回的结果走（文件可能还没刷新）：来不及了就是在发或发完了，撤回了就不再写几秒后发出。
+  const head = fx?.state === 'done' ? ''
+    : fx?.state === 'late' ? (r.status === 'sent' ? w.sentState : w.sending)
+    : r.status === 'queued' && open ? w.countdown(secondsLeft(r, now)) : r.status === 'sent' ? w.sentState : w.sending
+  // 按钮那一格：撤回中、撤回的结果、能撤回、来不及了。刚点了发送、命令还没跑完的（还没排上队，没有 sendAt）先空着。
+  const placing = r.status === 'sending' && r.sendAt === undefined
+  const tail = placing ? null
+    : fx?.state === 'pending' ? <Text key={`uf${r.id}`} size="footnote" dimColor>{w.undoing}</Text>
+    : fx?.state === 'done' ? <Text key={`uf${r.id}`} size="footnote" color="success">✓ {banner ? w.undoneBanner : w.undone}</Text>
+    : fx?.state === 'late' ? <Text key={`uf${r.id}`} size="footnote" color="warning">{w.undoLate}</Text>
+    : open ? <Button key={`ud${r.id}`} onPress={() => undoSend($, r, banner)}>{w.undo}</Button>
+    : <Text key={`ud${r.id}`} size="footnote" dimColor>{w.tooLate}</Text>
   return (
-    <Box key={`q${r.id}`} flexDirection="row" gap="sm" alignItems="center" marginTop="xs">
-      <Box flexShrink={1}><Text size="footnote" color="suggestion" wrap="truncate-end">{r.status === 'sending' ? w.sending : w.queued}{t().colon}{whatOf(r)}{r.kind === 'approve' ? '' : t().quote(short(r.body, 30))}</Text></Box>
-      {r.status === 'queued' && <Button key={`ud${r.id}`} onPress={() => act($, w.undo, ['reply', 'undo', String(r.id)])}>{w.undo}</Button>}
+    <Box key={`q${r.id}`} flexDirection="column" gap="xs" marginTop="xs">
+      <Box flexDirection="row" gap="sm" alignItems="center">
+        <Box flexShrink={1}>
+          <Text size="footnote" wrap="truncate-end">
+            <Text color={fx?.state === 'done' ? undefined : 'suggestion'} dimColor={fx?.state === 'done'}>{head === '' ? what : `${head}${t().colon}${what}`}</Text>
+            {banner && fx?.state !== 'done' && <Text dimColor>{' · '}{whoSent(r)}</Text>}
+          </Text>
+        </Box>
+        {/* 按钮那一格不让挤：结果的字不换行、按钮不被压扁。 */}
+        {tail && <Box flexShrink={0}>{tail}</Box>}
+      </Box>
+      {fx?.state === 'failed' && <Text size="footnote" color="error" wrap="wrap">{w.undoFailed(fx.why ?? t().noReason)}</Text>}
     </Box>
   )
 }

@@ -28,7 +28,7 @@ Slack (push) / GitHub, Jira, Notion (polled every 5 min)
   → chief engine (launchd, ~/chief/data/app): writes only "someone needs you" items to ~/chief/data/events.jsonl
   → the hub session follows them with Monitor and decides by your rules: hand off / note / ask you
   → work sessions do the work and report back: progress / needs your decision / draft reply
-  → drafts wait for you on the panel's For you page; you confirm there (or a rule allows sending directly); the engine sends as you, undoable for 5 s
+  → drafts wait for you on the panel's For you page; you confirm there (or a rule allows sending directly); the engine sends as you after a short countdown you can undo (10 s by default)
 ```
 
 See also: [Architecture](ARCHITECTURE.md) (Chinese) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
@@ -59,7 +59,7 @@ Three pages for the three questions you ask, plus Setup. When everything is fine
 - **For you** — everything that needs you, one card per thing, most urgent first:
   - A session stuck on a dialog (Allow, a choice): **Go click** jumps straight to it.
   - Questions for you: each one has **OK / Disagree… / Skip it**; **Go with all remaining suggestions** when you agree with all of them. A decision can be undone for two minutes.
-  - Replies waiting for your OK: send, edit, and under ⋯ rewrite or don't send. After you press send, the card collapses at once and shows "sending"; if the send fails, the card comes back with the reason. Sends can be undone for 5 seconds.
+  - Replies waiting for your OK: send, edit, and under ⋯ rewrite or don't send. After you press send, the card collapses at once and shows "sending"; if the send fails, the card comes back with the reason. Sends wait for a countdown (10 seconds by default, set in Settings) and can be undone until it ends: the result shows next to the button. Replies a rule sends directly, or that you okayed in the chat, count down in a bar at the top of every page.
   - chief's own issues: the send key was changed, the engine, hub or a source is down, the plugin was updated and the hub should **Reload rules**, rules the hub proposes. Each comes with a button that fixes it.
   - At the bottom, one line on what chief did today.
 - **Progress** — one row per thing with a status tag first (session waiting, overdue, blocked are coloured); open a row for the next step and results; ⋯ has ask for progress, **Later** (snooze: `chief thing snooze T --until 2h` / `tomorrow 09:00` / `next monday 09:00`), note and drop. Search past things at the top (`chief search <text>`). Below: snoozed, done, and **What it did in the last 7 days**: mark each judgment right or wrong (wrong becomes a rule proposal), save it as a drill case, undo "just note" / "ignore" calls; sent replies are listed there too (`chief undo --list`).
@@ -116,7 +116,7 @@ How much the hub may decide for you. Set it at the top of the panel's Rules tab.
 
 Switching up to auto or yolo loosens sending, so it must be clicked in the panel (it carries the confirm key); the hub cannot switch it itself and can only propose it. Switching back to normal needs no key.
 
-Yolo risk: replies and approvals go out directly. A sent reply can be undone within the undo window (5 seconds by default, `undoSeconds`); a decision made for you on a "needs your call" question can be undone within two minutes, but undoing only changes the answer: a reply already sent or an approval already given is not taken back. To make decisions, the hub reads your own typed messages in past Claude sessions (`~/.claude/projects/*/*.jsonl`) and your memory notes, and quotes only a one-line summary. Tool results and other people's words are not evidence. Before turning it on, add the people and conversations you do not trust it with to the "Always ask me" list.
+Yolo risk: replies and approvals go out directly. A sent reply can be undone within the undo window (10 seconds by default, `undoSeconds`); a decision made for you on a "needs your call" question can be undone within two minutes, but undoing only changes the answer: a reply already sent or an approval already given is not taken back. To make decisions, the hub reads your own typed messages in past Claude sessions (`~/.claude/projects/*/*.jsonl`) and your memory notes, and quotes only a one-line summary. Tool results and other people's words are not evidence. Before turning it on, add the people and conversations you do not trust it with to the "Always ask me" list.
 
 ## Settings
 

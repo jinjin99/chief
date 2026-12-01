@@ -4,18 +4,18 @@
 //   空的时候说一句没事，最底下一行是今天替你办了多少。
 import type { EngineInterface as Engine } from 'claude-code'
 
-import type { AskRow, DecisionRow, Snapshot } from '../../types'
+import type { AskRow, DecisionRow, Snapshot, UndoFx } from '../../types'
 import { ackKeyAlerts, answerAll, answerAsk, decideProposal, dismissAsk, engineDo, openSession, reopenAsk, setTab, skipOld, tell, toggle } from '../actions'
 import { markReread } from '../data'
-import { inboxOf, type Card, type SysItem } from '../inbox'
+import { fxOf, inboxOf, type Card, type SysItem } from '../inbox'
 import { sourceName, t } from '../i18n'
 import { RELOAD_SKILL, ago, dueLabel, listify, prFlags, replyGist, short, splitAsk, startOfToday, whatOf, type Els } from '../ui'
 import { replyCard, sendingRow } from './outbox'
 
-export function nowTab($: Engine, ui: Els, s: Snapshot, opened: string[] = [], edit: Record<string, string> = {}) {
+export function nowTab($: Engine, ui: Els, s: Snapshot, opened: string[] = [], edit: Record<string, string> = {}, undoing: Record<string, UndoFx> = {}, now = Date.now()) {
   const { Box, Text, Button } = ui
   const w = t().now
-  const box = inboxOf(s)
+  const box = inboxOf(s, now, undoing)
   const dayStart = startOfToday()
   const today = s.decisions.filter(d => Date.parse(d.at) >= dayStart)
   const count = (...v: DecisionRow['verdict'][]) => today.filter(d => v.includes(d.verdict)).length
@@ -129,10 +129,10 @@ export function nowTab($: Engine, ui: Els, s: Snapshot, opened: string[] = [], e
         {c.asks.map(q => askCard(q, c.asks.length > 1 && Date.parse(q.at) - Math.min(...c.asks.map(a => Date.parse(a.at))) > 60_000))}
         {c.replies.map(r => (
           <Box key={`rc${r.id}`} flexDirection="column" borderStyle="round" borderColor={r.status === 'failed' ? 'error' : 'inactive'} borderDimColor paddingX="md" paddingY="sm">
-            {replyCard($, ui, s, edit, opened, r)}
+            {replyCard($, ui, s, edit, opened, r, fxOf(undoing, r.id, now))}
           </Box>
         ))}
-        {c.sending.map(r => sendingRow($, ui, r))}
+        {c.sending.map(r => sendingRow($, ui, r, now, fxOf(undoing, r.id, now)))}
         {c.closed.map(closedRow)}
         {ready.length > 1 && (
           <Box flexDirection="row">

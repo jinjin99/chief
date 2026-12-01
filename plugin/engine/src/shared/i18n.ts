@@ -37,7 +37,7 @@ const zh: SharedLabels = {
 
 const en: SharedLabels = {
   handle: { dispatch: "Hand off", note: "Just note it", ignore: "Ignore", approve: "Approve the PR", command: "Treat as my instruction" },
-  replyMode: { ask: "Ask me before replying", auto: "Send replies directly (5 s to undo)" },
+  replyMode: { ask: "Ask me before replying", auto: "Send replies directly (undo before it goes)" },
   replyModeShort: { ask: "Ask me first", auto: "Send directly" },
   expect: { dispatch: "Hand off", note: "Just note it", ignore: "Ignore", ask: "Ask you" },
   audience: { direct: "1:1 DM", group: "Group DM", channel: "Channel", self: "Notes to yourself" },

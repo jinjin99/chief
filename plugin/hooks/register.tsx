@@ -13,7 +13,7 @@ import { startTriage } from './triage'
 import { isHub, isHubMonitor, markHub, recordCall } from './usage'
 import { autoUpdate, checkSetup, missing, readSetup, setupTab } from './setup'
 import { t } from './i18n'
-import { overlaySending } from './inbox'
+import { overlaySending, UNDO_FX_MS } from './inbox'
 import { header } from './tabs/header'
 import { nowTab } from './tabs/now'
 import { policyTab } from './tabs/policy'
@@ -22,6 +22,7 @@ import type { Els } from './ui'
 
 const snap = atom({ plugin: 'chief', key: 'snap' } as const, null)
 const note = atom({ plugin: 'chief', key: 'note' } as const, '')
+const undoing = atom({ plugin: 'chief', key: 'undoing' } as const, {})
 const tab = atom({ plugin: 'chief', key: 'tab' } as const, 'now')
 const edits = atom({ plugin: 'chief', key: 'edits' } as const, {})
 const sending = atom({ plugin: 'chief', key: 'sending' } as const, {})
@@ -37,6 +38,17 @@ const FALLBACK_MS = 60_000
 
 let ticking = false
 let watching = false
+// 有回复在排队、正在发，或者撤回的结果还在显示：每半秒重画一次，倒计时自己走，到点按钮自己换成「来不及了」，不等文件变。
+// 没有了就停，平时不白白重画。
+let countdown: { cancel: () => void } | null = null
+
+function keepCounting($: Engine, on: boolean) {
+  if (on && countdown === null) countdown = $.clock.every(500, () => $.ui.invalidate('ui.render'))
+  else if (!on && countdown !== null) {
+    countdown.cancel()
+    countdown = null
+  }
+}
 
 // 开始跟着数据刷新（插件重新加载、会话重启以后，面板还开着但监听没了，画的时候补上）。
 // 挂一个 chief watch：~/chief/data 里有文件一变它就打一行，面板马上重读；不用一直去读。保底每分钟读一次。
@@ -156,7 +168,10 @@ async function draw($: Engine, ui: Els) {
     const snapped = await read($, snap)
     if (snapped === null) return <Text dimColor>{t().app.loading}</Text>
     // 点了发送、命令还没跑完的回复先显示成「正在发」（规则见 overlaySending）。
-    const s = { ...snapped, replies: overlaySending(snapped.replies, await read($, sending), Date.now()) }
+    const now = Date.now()
+    const s = { ...snapped, replies: overlaySending(snapped.replies, await read($, sending), now) }
+    const undone = await read($, undoing)
+    keepCounting($, s.replies.some(r => r.status === 'queued' || r.status === 'sending') || Object.values(undone).some(x => now - x.at < UNDO_FX_MS))
     const current = await read($, tab)
     const said = await read($, note)
     const opened = await read($, open)
@@ -164,10 +179,10 @@ async function draw($: Engine, ui: Els) {
     const body = current === 'things' ? thingsTab($, ui, s, opened, await read($, found))
       : current === 'policy' || current === 'eval' ? policyTab($, ui, s, opened)
       : current === 'setup' || (current as string) === 'control' ? setupTab($, ui, st, s, await read($, logs), opened)
-      : nowTab($, ui, s, opened, await read($, edits))
+      : nowTab($, ui, s, opened, await read($, edits), undone, now)
     return (
       <Box flexDirection="column" padding="sm">
-        {header($, ui, s, said, current, await read($, basket), missing(st))}
+        {header($, ui, s, said, current, await read($, basket), missing(st), undone, now)}
         {body}
       </Box>
     )
