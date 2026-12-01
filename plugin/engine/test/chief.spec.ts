@@ -139,7 +139,7 @@ describe("cli", () => {
     expect(chief(h, "cursor").trim()).toBe("7");
   });
 
-  it("回复只认 drafts 里的文件；发送要排队，5 秒内能撤回；改过的留着原稿", () => {
+  it("回复只认 drafts 里的文件；发送要排队，撤回期内能撤回；改过的留着原稿", () => {
     const h = home();
     chief(h, "cursor");
     writeFileSync(join(h, "events.jsonl"), `${JSON.stringify({ ...JSON.parse(event(1)), source: "slack", from: "Carol", title: "#dev", why: ["dm"], reply: { channel: "D1", ts: "1.0" } })}\n`);
@@ -163,6 +163,40 @@ describe("cli", () => {
     expect(r.status).toBe("pending");
     chief(h, "reply", "drop", "1");
     expect(sendByYouFails(h, "1")).toContain("dropped");
+  });
+
+  it("撤回期默认 10 秒，改了马上生效；引擎接手以后撤不回", () => {
+    const h = home();
+    chief(h, "cursor");
+    const ev = (id: number) => JSON.stringify({ ...JSON.parse(event(id)), source: "slack", from: "Carol", title: "#dev", why: ["dm"], reply: { channel: "D1", ts: `${id}.0` } });
+    writeFileSync(join(h, "events.jsonl"), `${ev(1)}\n${ev(2)}\n${ev(3)}\n`);
+    for (const id of ["1", "2", "3"]) {
+      writeFileSync(join(h, "drafts", `${id}.md`), "好的");
+      chief(h, "reply", "add", "--event", id, "--file", join(h, "drafts", `${id}.md`));
+    }
+    const left = (id: number) => {
+      const r = JSON.parse(chief(h, "reply", "list")).find((x: { id: number }) => x.id === id);
+      return (Date.parse(r.sendAt) - Date.parse(r.confirm.at)) / 1000;
+    };
+    // 默认 10 秒；命令的输出说几秒、怎么撤。
+    expect(sendByYou(h, "1")).toContain("10 秒后发出，之前可以 chief reply undo 1");
+    expect(left(1)).toBe(10);
+    // 设置页改了马上生效（排队的这条命令现读），不用重启引擎。
+    expect(chief(h, "config", "set", "undoSeconds", "15")).toContain("马上生效");
+    expect(sendByYou(h, "2")).toContain("15 秒后发出");
+    expect(left(2)).toBe(15);
+    expect(JSON.parse(chief(h, "doctor")).undoSeconds).toBe(15);
+    chief(h, "config", "set", "undoSeconds", "0");
+    expect(sendByYou(h, "3")).toContain("马上发出");
+    expect(chiefFails(h, "config", "set", "undoSeconds", "61")).toMatch(/undoSeconds/);
+    // 引擎每秒把到点的标成 sending 再发：这时撤回会失败，说清已经发出去了。
+    const file = join(h, "replies.json");
+    const all = JSON.parse(readFileSync(file, "utf8"));
+    all.items.find((x: { id: number }) => x.id === 1).status = "sending";
+    writeFileSync(file, JSON.stringify(all));
+    expect(chiefFails(h, "reply", "undo", "1")).toContain("已经发出去了，撤不回");
+    chief(h, "reply", "undo", "2");
+    expect(JSON.parse(chief(h, "reply", "list")).find((x: { id: number }) => x.id === 2).status).toBe("pending");
   });
 });
 
@@ -454,7 +488,7 @@ describe("策略能自己加、approve、进度表", () => {
     expect(out).toContain("custom:2");
     yours(h, "", "set", "custom:2", "handle=dispatch", "reply=auto");
     run(h, "先复现再修", "rules", "brief", "custom:2");
-    expect(chief(h, "rules")).toContain("当「Jira 上 QA 提的 bug 指给我」：派人去办；回复直接发（发前 5 秒可撤回）；交代：先复现再修");
+    expect(chief(h, "rules")).toContain("当「Jira 上 QA 提的 bug 指给我」：派人去办；回复直接发（发前能撤回）；交代：先复现再修");
     chief(h, "rules", "custom", "remove", "2");
     expect(chief(h, "rules")).not.toContain("QA 提的 bug");
     expect(chiefFails(h, "rules", "set", "custom:9", "handle=note")).toContain("没有你加的情况");
@@ -896,9 +930,9 @@ describe("放宽发送的规矩要你点头", () => {
     expect(p.signature).toBe("🤖 agent reply");
     // custom:1 本来就是直接 approve，没变：不算放宽，不提议。
     expect(p.proposals.map((x) => x.text)).toEqual([
-      "「Slack 私信」改成：派人去办；回复直接发（发前 5 秒可撤回）",
+      "「Slack 私信」改成：派人去办；回复直接发（发前能撤回）",
       "加一种情况「有人让我 approve」：直接 approve PR；approve 前先问我",
-      "加一种情况「QA 的 bug」：派人去办；回复直接发（发前 5 秒可撤回）",
+      "加一种情况「QA 的 bug」：派人去办；回复直接发（发前能撤回）",
       "白名单加上 U0EVE9999：回 ta 的话不用你确认直接发",
       "固定回复加上「好的」：回复正好是这句就不问你直接发",
       "Slack 回复不再加署名（对方看不出是 agent 代发的）",
