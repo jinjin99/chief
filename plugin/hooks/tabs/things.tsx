@@ -96,14 +96,24 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
 
   // 子项：一行状态、标题、最近的进展（办完的不写进展），下面一行是它的成果（PR 链接这些）。
   const closedItem = (x: ThingItemRow) => x.status === 'done' || x.status === 'dropped'
-  const itemRow = (t: ThingRow, x: ThingItemRow) => (
+  const itemRow = (t: ThingRow, x: ThingItemRow) => closedItem(x) ? (
+    // 办完、不做了的：一行标题，后面跟它的成果。
     <Box key={`it${t.id}-${x.id}`} flexDirection="column">
       <Text size="footnote" wrap="wrap">
-        <Text color={x.status === 'done' ? 'success' : undefined} dimColor={x.status !== 'done'}>{x.status === 'done' ? '✓ ' : x.status === 'dropped' ? '✕ ' : `${w.itemStatus[x.status]}${T.gap}`}</Text>
-        <Text weight="semibold" dimColor={x.status === 'dropped'}>{x.title}</Text>
-        {x.progress && !closedItem(x) ? <Text dimColor>{T.gap}{gist(tidy(x.progress), 80)}</Text> : null}
+        <Text color={x.status === 'done' ? 'success' : undefined} dimColor={x.status !== 'done'}>{x.status === 'done' ? '✓ ' : '✕ '}</Text>
+        <Text dimColor={x.status === 'dropped'}>{x.title}</Text>
       </Text>
       {(x.results ?? []).length > 0 && <Box paddingLeft="md">{md(ui, tidy((x.results ?? []).join('；'), true), true)}</Box>}
+    </Box>
+  ) : (
+    // 没办完的：各自一个浅框（等别人的框是黄的），状态和标题一行，下面是进展，再下面是成果。
+    <Box key={`it${t.id}-${x.id}`} flexDirection="column" borderStyle="round" borderColor={x.status === 'waiting_others' ? 'warning' : 'inactive'} borderDimColor paddingX="sm" paddingY="xs">
+      <Text size="footnote" wrap="wrap">
+        <Text color={x.status === 'waiting_others' ? 'warning' : undefined} dimColor={x.status !== 'waiting_others'}>{w.itemStatus[x.status]}{T.gap}</Text>
+        <Text weight="semibold">{x.title}</Text>
+      </Text>
+      {x.progress && <Text size="footnote" dimColor wrap="wrap">{gist(tidy(x.progress), 100)}</Text>}
+      {(x.results ?? []).length > 0 && md(ui, tidy((x.results ?? []).join('；'), true))}
     </Box>
   )
   // 历史进展：默认收着；点开新的在上，先显示 LOG_SHOWN 条，连着一样的只留一条。
@@ -158,9 +168,10 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     )
   }
 
+  // 详情里的一段：浅框 + 不灰的小标题，段和段之间分得开。
   const block = (label: string, body: RenderChildren) => (
-    <Box flexDirection="column" gap="xs">
-      <Text size="caption" weight="semibold" dimColor>{label}</Text>
+    <Box flexDirection="column" gap="xs" borderStyle="round" borderColor="inactive" borderDimColor paddingX="md" paddingY="sm">
+      <Text size="footnote" weight="semibold">{label}</Text>
       {body}
     </Box>
   )
@@ -180,7 +191,7 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     return (
       <Box flexDirection="column" gap="md">
         <Box flexDirection="column" gap="xs">
-          <Text weight="semibold" wrap="wrap">{t.title}</Text>
+          <Text size="heading" weight="semibold" wrap="wrap">{t.title}</Text>
           <Text size="caption" wrap="wrap">
             <Text color={c.color} dimColor={c.color === undefined}>{c.label}</Text>
             {t.due ? <Text dimColor>{T.gap}{w.dueOn(t.due)}</Text> : null}
@@ -218,7 +229,7 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
         ))}
         {t.next && block(w.next, <Text size="footnote" wrap="wrap">{tidy(t.next)}</Text>)}
         {(t.items ?? []).length > 0 && block(w.items, (
-          <Box flexDirection="column" gap="xs">
+          <Box flexDirection="column" gap="sm">
             {open.map(x => itemRow(t, x))}
             {closed.length > 0 && (open.length === 0 || opened.includes(foldKey)
               ? closed.map(x => itemRow(t, x))
