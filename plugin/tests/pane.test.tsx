@@ -205,7 +205,9 @@ test('面板：主会话状态、要你定、待发出；按钮各做各的', as
   await want(ui, { type: 'Text', text: /^成果$/ })
   await want(ui, { text: /PR #12/ })
   await want(ui, { text: /PR #13/ })
-  await want(ui, { type: 'Text', text: /历史进展/ })
+  // 历史进展默认收着，点开看。
+  expect(await ui.find({ type: 'Text', text: /开了会话/ })).toBeFalsy()
+  await ui.press({ key: 'hist-t1' })
   await want(ui, { type: 'Text', text: /开了会话/ })
   // 你在子会话里推进的，面板也看得到；跳过权限模式的会话会提醒。
   await want(ui, { text: /接口联调完了，在等后端发版/ })

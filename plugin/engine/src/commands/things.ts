@@ -267,7 +267,8 @@ export async function thing(args: string[]): Promise<void> {
       if (keys.length > 0) x.keys = [...new Set([...(x.keys ?? []), ...keys])];
       if (text) {
         x.progress = text;
-        x.log = [...x.log, { at, text }].slice(-MAX_LOG);
+        // 和上一条一模一样的不再记一遍。
+        if (x.log.at(-1)?.text !== text) x.log = [...x.log, { at, text }].slice(-MAX_LOG);
       }
       const moved = applyItems(x, items, at);
       // 只报了子项的进展：卡片上那一行跟着换成它，不然一直显示旧的。

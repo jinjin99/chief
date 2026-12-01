@@ -24,7 +24,10 @@ const SAFE_URL = /^https?:\/\/[^\s()<>[\]]+$/
 const LOG_SHOWN = 10
 
 // 整件事的成果先显示最近几条。
-const RESULTS_SHOWN = 5
+const RESULTS_SHOWN = 3
+
+// 「现在」那段先显示多少字（长的点「全文」）。
+const NOW_CHARS = 140
 
 export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], found: { q: string; hits: SearchHit[]; error?: string } | null = null) {
   const { Box, Text, Button } = ui
@@ -91,21 +94,21 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
 
   const goSession = (t: ThingRow) => openSession($, t.session ?? '', t.title)
 
-  // 子项：没办完的在前，各一行状态、标题、最近的进展，下面是它的结果；办完、不做了的收成一段，点开看结果。
+  // 子项：一行状态、标题、最近的进展（办完的不写进展），下面一行是它的成果（PR 链接这些）。
   const closedItem = (x: ThingItemRow) => x.status === 'done' || x.status === 'dropped'
   const itemRow = (t: ThingRow, x: ThingItemRow) => (
     <Box key={`it${t.id}-${x.id}`} flexDirection="column">
       <Text size="footnote" wrap="wrap">
         <Text color={x.status === 'done' ? 'success' : undefined} dimColor={x.status !== 'done'}>{x.status === 'done' ? '✓ ' : x.status === 'dropped' ? '✕ ' : `${w.itemStatus[x.status]}${T.gap}`}</Text>
         <Text weight="semibold" dimColor={x.status === 'dropped'}>{x.title}</Text>
-        {x.progress && !closedItem(x) ? <Text dimColor>{T.gap}{tidy(x.progress)}<Text>{T.gap}{ago(x.updatedAt)}</Text></Text> : null}
+        {x.progress && !closedItem(x) ? <Text dimColor>{T.gap}{gist(tidy(x.progress), 80)}</Text> : null}
       </Text>
+      {(x.results ?? []).length > 0 && <Box paddingLeft="md">{md(ui, tidy((x.results ?? []).join('；'), true), true)}</Box>}
     </Box>
   )
-  // 历史进展：新的在上，先显示 LOG_SHOWN 条。
+  // 历史进展：默认收着；点开新的在上，先显示 LOG_SHOWN 条，连着一样的只留一条。
   const historyBlock = (t: ThingRow) => {
-    // 最新一条就是「现在」那段的，不再列一遍。
-    const all = [...t.log].reverse().filter((l, i) => !(i === 0 && l.text === t.progress))
+    const all = [...t.log].reverse().filter((l, i, xs) => !(i === 0 && l.text === t.progress) && (i === 0 || xs[i - 1]!.text !== l.text))
     const key = `log-t${t.id}`
     const full = opened.includes(key)
     return (
@@ -170,6 +173,10 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     const open = (t.items ?? []).filter(x => !closedItem(x))
     const closed = (t.items ?? []).filter(closedItem)
     const foldKey = `itc-t${t.id}`
+    const fullKey = `now-t${t.id}`
+    const histKey = `hist-t${t.id}`
+    const nowText = fresh ? fresh.last : t.progress
+    const long = nowText.length > NOW_CHARS || nowText.includes('\n')
     return (
       <Box flexDirection="column" gap="md">
         <Box flexDirection="column" gap="xs">
@@ -200,11 +207,16 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
           {annotateBox($, ui, `t${t.id}`, `【事情 #${t.id} ${t.title}】`, opened)}
           {bypass(t) && <Text size="caption" color="warning" wrap="wrap">{w.bypass}</Text>}
         </Box>
-        {/* 会话自己说的比主会话记的新：会话的话更准，放前面；主会话记的标明是它记的、可能过时。 */}
-        {fresh && block(w.sessionSaid(ago(fresh.at)), md(ui, tidy(fresh.last, true)))}
-        {t.progress && block(fresh ? w.hubNoted(ago(t.updatedAt)) : w.nowLabel, md(ui, tidy(t.progress, true), fresh !== null))}
+        {/* 现在：只放一段，会话自己说的比主会话记的新就用会话的；长的先显示几行，点「全文」看全部。 */}
+        {nowText && block(fresh ? w.sessionSaid(ago(fresh.at)) : `${w.nowLabel} · ${ago(t.updatedAt)}`, (
+          <Box flexDirection="column">
+            {long && !opened.includes(fullKey)
+              ? <Text size="footnote" wrap="wrap">{gist(tidy(nowText), NOW_CHARS)}</Text>
+              : md(ui, tidy(nowText, true))}
+            {long && <Box flexDirection="row"><Button key={fullKey} plain onPress={() => toggle($, fullKey)}>{opened.includes(fullKey) ? T.less : w.fullText}</Button></Box>}
+          </Box>
+        ))}
         {t.next && block(w.next, <Text size="footnote" wrap="wrap">{tidy(t.next)}</Text>)}
-        {block(w.outcomes, outcomes(t))}
         {(t.items ?? []).length > 0 && block(w.items, (
           <Box flexDirection="column" gap="xs">
             {open.map(x => itemRow(t, x))}
@@ -213,33 +225,25 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
               : <Box flexDirection="row"><Button key={foldKey} plain onPress={() => toggle($, foldKey)}>{`▸ ${w.itemsClosed(closed.length)}`}</Button></Box>)}
           </Box>
         ))}
-        {t.log.some(l => l.text !== t.progress) && block(w.history, historyBlock(t))}
+        {(t.results ?? []).length > 0 && block(w.outcomes, outcomes(t))}
+        {t.log.length > 1 && (
+          <Box flexDirection="column" gap="xs">
+            <Box flexDirection="row"><Button key={histKey} plain onPress={() => toggle($, histKey)}>{`${opened.includes(histKey) ? '▾' : '▸'} ${w.history}`}</Button></Box>
+            {opened.includes(histKey) && historyBlock(t)}
+          </Box>
+        )}
       </Box>
     )
   }
 
-  // 成果：整件事的在前（只显示最近的几条，其余点「全部」），再按子项分组（办完的子项的成果也在这）。
+  // 整件事自己的成果（子项的成果写在子项下面）：先显示最近几条，其余点「全部」。
   const outcomes = (t: ThingRow) => {
     const all = [...(t.results ?? [])].reverse()
-    const fullKey = `res-t${t.id}`
-    const own = opened.includes(fullKey) ? all : all.slice(0, RESULTS_SHOWN)
-    const byItem = (t.items ?? []).filter(x => (x.results ?? []).length > 0)
-    if (own.length === 0 && byItem.length === 0) return <Text size="footnote" dimColor wrap="wrap">{w.noOutcomes}</Text>
+    const key = `res-t${t.id}`
     return (
-      <Box flexDirection="column" gap="sm">
-        {own.length > 0 && (
-          <Box flexDirection="column">
-            {byItem.length > 0 && <Text size="footnote" weight="semibold">{w.thingOutcomes}</Text>}
-            {own.map((r, i) => <Box key={`rs${t.id}-${i}`}>{md(ui, tidy(r, true))}</Box>)}
-            {all.length > RESULTS_SHOWN && <Box flexDirection="row"><Button key={fullKey} plain onPress={() => toggle($, fullKey)}>{opened.includes(fullKey) ? T.less : w.historyAll(all.length)}</Button></Box>}
-          </Box>
-        )}
-        {byItem.map(x => (
-          <Box key={`ro${t.id}-${x.id}`} flexDirection="column">
-            <Text size="footnote" weight="semibold" wrap="wrap"><Text color={x.status === 'done' ? 'success' : undefined}>{x.status === 'done' ? '✓ ' : ''}</Text>{x.title}</Text>
-            {(x.results ?? []).map((r, i) => <Box key={`ror${t.id}-${x.id}-${i}`}>{md(ui, tidy(r, true))}</Box>)}
-          </Box>
-        ))}
+      <Box flexDirection="column">
+        {(opened.includes(key) ? all : all.slice(0, RESULTS_SHOWN)).map((r, i) => <Box key={`rs${t.id}-${i}`}>{md(ui, tidy(r, true))}</Box>)}
+        {all.length > RESULTS_SHOWN && <Box flexDirection="row"><Button key={key} plain onPress={() => toggle($, key)}>{opened.includes(key) ? T.less : w.historyAll(all.length)}</Button></Box>}
       </Box>
     )
   }
