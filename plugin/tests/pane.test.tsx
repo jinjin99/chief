@@ -1218,6 +1218,25 @@ test('发出去的那条：⋯ 里能改、能删，删要再点一次确认；�
   expect(JSON.parse(stdins['reply edit-sent 5'] ?? '{}').key).toMatch(/^[0-9a-f]{64}$/)
 })
 
+test('发出去的那条附了图：删连图一起删、改只改文字，都写明', async ($, on) => {
+  const { ui } = await mountSend($, on, () => OK, { [REPLIES]: SENT5({ posted: { source: 'slack', channel: 'D1', ts: ['1.0'], files: ['F1', 'F2'], together: true } }) })
+  await ui.press({ key: 'tab-things' })
+  await ui.press({ key: 'ms5' })
+  await ui.press({ key: 'ds5' })
+  await want(ui, { type: 'Text', text: /删掉以后对方那边也没了；对方可能已经看到。附的图也一起删。/ })
+  await ui.press({ key: 'es5' })
+  await want(ui, { type: 'Text', text: /^只改文字，附的图不变。$/ })
+})
+
+test('发出去的那条没附图：改、删都不提图', async ($, on) => {
+  const ui = await sentRowWith($, on, { kind: 'edit', status: 'done', at: AT(), doneAt: AT(), previous: '旧的' })
+  await ui.press({ key: 'ms5' })
+  await ui.press({ key: 'ds5' })
+  await ui.press({ key: 'es5' })
+  await want(ui, { type: 'Text', text: /删掉以后对方那边也没了/ })
+  expect(await ui.find({ type: 'Text', text: /附的图/ })).toBeFalsy()
+})
+
 // 发出去的那条在进度页上画成什么样（每个状态挂一次面板）。
 async function sentRowWith($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1], amend: Record<string, unknown>) {
   const { ui } = await mountSend($, on, () => OK, { [REPLIES]: SENT5({ amend }) })

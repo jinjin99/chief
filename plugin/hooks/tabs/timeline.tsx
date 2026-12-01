@@ -94,6 +94,8 @@ export function timeline($: Engine, ui: Els, s: Snapshot, opened: string[]) {
     const delKey = `del-s${r.id}`
     const more = can && opened.includes(moreKey)
     const edited = a?.kind === 'edit' && a.status === 'done'
+    // 附了图的：改只改文字，删连图一起删（引擎那边 deleteSent 会删）。
+    const images = r.posted?.source === 'slack' ? (r.posted.files?.length ?? 0) : 0
     return (
       <Box key={`sent${r.id}`} flexDirection="column" gap="xs" paddingY="xs">
         <Box flexDirection="row" alignItems="center" gap="sm">
@@ -119,11 +121,12 @@ export function timeline($: Engine, ui: Els, s: Snapshot, opened: string[]) {
           <Box width="100%" paddingLeft="md">
             <ui.Input key={`et${r.id}`} rows={3} autoFocus value={r.body} placeholder={o.editSentPlaceholder} submitLabel={o.editSentSave}
               onSubmit={(v: string) => { if (v.trim()) void editSent($, r, v.trim()) }} />
+            {images > 0 && <Text size="caption" dimColor wrap="wrap">{o.editKeepsImages}</Text>}
           </Box>
         )}
         {more && opened.includes(delKey) && (
           <Box flexDirection="row" gap="sm" alignItems="center" paddingLeft="md" flexWrap="wrap">
-            <Text size="caption" color="warning" wrap="wrap">{o.deleteAsk}</Text>
+            <Text size="caption" color="warning" wrap="wrap">{o.deleteAsk}{images > 0 ? o.deleteImagesToo : ''}</Text>
             <Button key={`dy${r.id}`} variant="primary" onPress={() => deleteSent($, r)}>{o.deleteYes}</Button>
             <Button key={`dn${r.id}`} plain onPress={() => toggle($, delKey)}>{o.deleteNo}</Button>
           </Box>

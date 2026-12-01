@@ -670,19 +670,26 @@ export class Engine {
       if (!this.slack) throw new Error("Slack 没连上（chief connect slack）");
       // 署名不进正文：放在正文上方的一行灰色小字里（Slack 的 context block），对方一眼看出是 agent 代回的。
       const attribution = signatureAttribution(loadPolicy().signature, r.by);
+      // 附的图和正文合成一条；gabriel-slack 不支持、或者合不成，就先发正文、再一张图一条（发进哪个 thread 见 imageThreadOf）。
+      const images = r.images ?? [];
       const sent = r.kind === "message"
-        ? await this.slack.sendNew(r.target.to ?? "", r.body, r.target.thread_ts, attribution)
-        : await this.slack.send(r.target, r.body, placementOf(r.target, loadPolicy().placement) === "thread", attribution);
-      this.state.sent.push(sent.ref);
+        ? await this.slack.sendNew(r.target.to ?? "", r.body, r.target.thread_ts, attribution, images)
+        : await this.slack.send(r.target, r.body, placementOf(r.target, loadPolicy().placement) === "thread", attribution, images);
+      if (sent.ref) this.state.sent.push(sent.ref);
       // 正文落在的 thread 记成「你在的」：别人在下面回复，和你自己发的帖子一样交给消息中心。
-      const key = sentThreadKey(sent);
-      if (!this.state.threads.includes(key)) this.state.threads.push(key);
+      // 合成一条却没拿到 ts、又是频道里的顶层消息：不知道是哪个 thread，就不记。
+      if (sent.ts || sent.threadTs || sent.direct) {
+        const key = sentThreadKey(sent);
+        if (!this.state.threads.includes(key)) this.state.threads.push(key);
+      }
       this.persist();
-      // 附的图跟着正文（发进哪个 thread 见 imageThreadOf）。正文已经发出去了：图没发上也不能算整条失败（重发会把正文再发一遍），记在 error 里给你看。
-      const files: string[] = [];
-      const failed = r.images?.length ? await this.slack.sendImages(sent, r.images, files) : [];
-      const posted: Posted = { source: "slack", channel: sent.channel, ts: sent.chunks ?? [sent.ts], ...(files.length > 0 ? { files } : {}) };
-      return { url: null, posted, ...(failed.length > 0 ? { warning: `正文发出去了，图没发上：${failed.join("；")}` } : {}) };
+      // 分开发时正文已经发出去了：图没发上也不能算整条失败（重发会把正文再发一遍），记在 error 里给你看。
+      const failed = sent.imagesFailed ?? [];
+      // 没拿到 ts 就不记落点：面板上改不了、删不了，和老版本发的一样。
+      const posted: Posted | undefined = sent.ts
+        ? { source: "slack", channel: sent.channel, ts: sent.chunks ?? [sent.ts], ...(sent.files?.length ? { files: sent.files } : {}), ...(sent.together ? { together: true as const } : {}) }
+        : undefined;
+      return { url: null, ...(posted ? { posted } : {}), ...(failed.length > 0 ? { warning: `正文发出去了，图没发上：${failed.join("；")}` } : {}) };
     }
     if (d?.comment) {
       const out = await d.comment(r.target, r.body, signal);
