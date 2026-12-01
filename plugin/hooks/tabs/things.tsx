@@ -17,6 +17,27 @@ const LATER = [
   { key: 'mon', until: 'next monday 09:00' },
 ] as const
 
+// 子项名缩成历史里的标签：有 Jira 单号、PR 号的就用号（RTC-35441、256），没有的取前 8 个字。
+function itemTag(title: string): string {
+  const n = /\b[A-Z][A-Z0-9]+-\d+\b|(?<![\w.-])\d{3,}(?![\w.-])/.exec(title)
+  return n ? n[0] : short(title, 8)
+}
+
+// 历史按天分组的小标题：今天、昨天，再早的写月-日。
+function dayLabel(iso: string): string {
+  const d = new Date(iso)
+  const day = new Date(d)
+  day.setHours(0, 0, 0, 0)
+  const diff = Math.round((startOfToday() - day.getTime()) / 86_400_000)
+  return diff === 0 ? dict().things.today : diff === 1 ? dict().things.yesterday : `${d.getMonth() + 1}-${d.getDate()}`
+}
+
+// 几点几分（本地时间）。
+function clock(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 // 搜出来的链接只认普通的网址，再放进 Markdown。
 const SAFE_URL = /^https?:\/\/[^\s()<>[\]]+$/
 
@@ -127,19 +148,60 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
       {(x.results ?? []).length > 0 && <Box paddingLeft="md">{md(ui, tidy((x.results ?? []).join('；'), true))}</Box>}
     </Box>
   )
-  // 历史进展：默认收着；点开新的在上，先显示 LOG_SHOWN 条，连着一样的只留一条。
+  // 历史进展：默认收着；点开按天分组，新的在上，先显示 LOG_SHOWN 条，连着一样的只留一条。
+  // 一条写成「几点 · 哪个子项 · 头两句」：子项名缩成标签放前面；并进、加子项这类操作记录是灰的小字。
   const historyBlock = (t: ThingRow) => {
     const all = [...t.log].reverse().filter((l, i, xs) => !(i === 0 && l.text === t.progress) && (i === 0 || xs[i - 1]!.text !== l.text))
     const key = `log-t${t.id}`
     const full = opened.includes(key)
+    const shown = full ? all : all.slice(0, LOG_SHOWN)
+    const days: { label: string; rows: typeof shown }[] = []
+    for (const l of shown) {
+      const label = dayLabel(l.at)
+      if (days.at(-1)?.label === label) days.at(-1)!.rows.push(l)
+      else days.push({ label, rows: [l] })
+    }
     return (
-      <Box flexDirection="column">
-        {(full ? all : all.slice(0, LOG_SHOWN)).map((l, i) => (
-          <Text key={`lg${t.id}-${i}`} size="footnote" wrap="wrap"><Text dimColor>{ago(l.at)}{T.gap}</Text>{tidy(l.text)}</Text>
+      <Box flexDirection="column" gap="sm">
+        {days.map(d => (
+          <Box key={`ld${t.id}-${d.label}`} flexDirection="column" gap="xs">
+            <Text size="caption" weight="semibold" dimColor>{d.label}</Text>
+            {d.rows.map((l, i) => {
+              const e = logEntry(t, l.text)
+              return (
+                <Box key={`lg${t.id}-${d.label}-${i}`} flexDirection="row" gap="sm" alignItems="flex-start">
+                  <Text size="caption" dimColor>{clock(l.at)}</Text>
+                  <Box flexShrink={1}>
+                    <Text size="footnote" dimColor={e.op} wrap="wrap">
+                      {e.tag && <Text weight="semibold" dimColor={!e.op}>{e.tag}{T.gap}</Text>}
+                      {e.op ? e.body : sentences(e.body).slice(0, 2).join(' ')}
+                    </Text>
+                  </Box>
+                </Box>
+              )
+            })}
+          </Box>
         ))}
         {all.length > LOG_SHOWN && <Box flexDirection="row"><Button key={key} plain onPress={() => toggle($, key)}>{full ? T.less : w.historyAll(all.length)}</Button></Box>}
       </Box>
     )
+  }
+
+  // 一条历史：开头的「子项名」拆成标签（有单号、PR 号的用号，没有的取前几个字），「结果：」标成成果，操作记录标出来。
+  const logEntry = (t: ThingRow, text: string): { tag: string; body: string; op: boolean } => {
+    let body = tidy(text)
+    let tag = ''
+    const m = /^「([^」]+)」\s*/.exec(body)
+    if (m) {
+      tag = itemTag(m[1]!)
+      body = body.slice(m[0].length)
+    }
+    if (/^结果[：:]/.test(body)) {
+      tag = tag ? `${tag} · ${w.outcomes}` : w.outcomes
+      body = body.replace(/^结果[：:]\s*/, '')
+    }
+    const op = /^(并进了|加了子项|稍后再说|提前拿出来|你撤回了|办完了$|不做了$)/.test(body)
+    return { tag, body, op }
   }
 
   // 稍后再说：三个快捷选项。

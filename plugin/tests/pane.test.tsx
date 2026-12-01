@@ -209,6 +209,8 @@ test('面板：主会话状态、要你定、待发出；按钮各做各的', as
   expect(await ui.find({ type: 'Text', text: /开了会话/ })).toBeFalsy()
   await ui.press({ key: 'hist-t1' })
   await want(ui, { type: 'Text', text: /开了会话/ })
+  // 按天分组。
+  await want(ui, { type: 'Text', text: /^今天$/ })
   // 你在子会话里推进的，面板也看得到；跳过权限模式的会话会提醒。
   await want(ui, { text: /接口联调完了，在等后端发版/ })
   await want(ui, { type: 'Text', text: /权限模式不一样/ })
