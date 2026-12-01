@@ -5,6 +5,7 @@ import type { EngineInterface as Engine, RenderChildren } from 'claude-code'
 
 import type { SearchHit, Snapshot, ThingItemRow, ThingRow } from '../../types'
 import { clearSearch, finish, openSession, search, select, setTab, snooze, tell, toggle, wake } from '../actions'
+import { doneHint, type DoneHint } from '../../engine/src/shared/done'
 import { timeline } from './timeline'
 import { t as dict } from '../i18n'
 import { ago, annotateBox, annotateButton, awake, daysLeft, gist, live, md, sentences, short, snoozed, startOfToday, tidy, wakeLabel, type Els } from '../ui'
@@ -90,8 +91,19 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
 
   // 这件事现在是什么状态：一个标签。要你留意的（会话等你点、过期和快到期、卡住）排前面、带颜色；
   // 等你定的问题在「要你」页，这里只给个跳过去的标签；其余是在做 / 等别人 / 几天没动静。
-  type Chip = { rank: number; label: string; color?: 'error' | 'warning'; hot: boolean }
+  type Chip = { rank: number; label: string; color?: 'error' | 'warning' | 'success'; hot: boolean }
   const asksOf = (t: ThingRow) => s.asks.filter(a => a.thing === t.id && a.status === 'open').length
+  // 看起来做完了、会话结束了（和引擎同一份判断，见 engine/src/shared/done.ts）。你点了「还没完」的不再标，直到这件事又更新了。
+  const ackKey = (t: ThingRow, h: DoneHint) => `ack-${h.kind}-t${t.id}-${t.updatedAt}`
+  const hintOf = (t: ThingRow): DoneHint | null => {
+    const h = doneHint({
+      status: t.status, snoozed: snoozed(t), ...(t.session ? { session: t.session } : {}), touched: touched(t), items: t.items ?? [],
+      openAsks: asksOf(t), waitingReplies: s.replies.filter(r => r.thing === t.id && (r.status === 'pending' || r.status === 'failed')).length,
+      prs: (s.refs?.links?.[`t${t.id}`] ?? []).flatMap(pr => (s.refs.prs?.[pr] ? [{ pr, state: s.refs.prs[pr]!.state }] : [])),
+      archived: act(t)?.archived === true,
+    })
+    return h && !opened.includes(ackKey(t, h)) ? h : null
+  }
   const chip = (t: ThingRow): Chip => {
     if (act(t)?.waiting) return { rank: 0, label: w.sessionWaiting, color: 'error', hot: true }
     if (t.due !== undefined) {
@@ -102,6 +114,8 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
       if (n === 2) return { rank: 4, label: w.dueAfter, color: 'warning', hot: true }
     }
     if (t.blocker) return { rank: 5, label: w.blocked, color: 'error', hot: true }
+    const h = hintOf(t)
+    if (h) return h.kind === 'maybe_done' ? { rank: 5.5, label: w.maybeDone, color: 'success', hot: true } : { rank: 5.6, label: w.sessionEnded, color: 'warning', hot: true }
     if (asksOf(t) > 0) return { rank: 6, label: w.waitingYou, color: 'warning', hot: false }
     if (staleDays(t) >= 3) return { rank: 7, label: w.stale(staleDays(t)), hot: false }
     if (t.status === 'waiting_others') return { rank: 8, label: w.waitingOthers, hot: false }
@@ -254,6 +268,7 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     const c = chip(t)
     const more = opened.includes(`more-t${t.id}`)
     const fresh = live_(t)
+    const hint = hintOf(t)
     const open = (t.items ?? []).filter(x => !closedItem(x))
     const closed = (t.items ?? []).filter(closedItem)
     const foldKey = `itc-t${t.id}`
@@ -271,6 +286,17 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
             {doneCount(t) ? <Text dimColor>{T.gap}{doneCount(t)}</Text> : null}
             {t.session ? <Text dimColor>{T.gap}{ago(touched(t))}</Text> : null}
           </Text>
+          {hint && (
+            <Box flexDirection="column" gap="xs">
+              <Text size="footnote" color={hint.kind === 'maybe_done' ? 'success' : 'warning'} wrap="wrap">
+                {hint.kind === 'session_ended' ? w.sessionEndedWhy : hint.why === 'items' ? w.maybeDoneItems : w.maybeDonePrs(hint.prs.join('、'))}
+              </Text>
+              <Box flexDirection="row" gap="sm" flexWrap="wrap">
+                <Button key={`hd${t.id}`} variant="primary" onPress={() => finish($, t, 'done')}>{w.done}</Button>
+                <Button key={`hn${t.id}`} plain onPress={() => toggle($, ackKey(t, hint))}>{w.notYet}</Button>
+              </Box>
+            </Box>
+          )}
           {act(t)?.waiting && <Text size="footnote" color="error" wrap="wrap"><Text dimColor>{w.asksYou}</Text>{act(t)!.waiting}</Text>}
           {t.blocker && <Text size="footnote" color="error" wrap="wrap">{w.blockedOn(t.blocker)}</Text>}
           {asksOf(t) > 0 && <Box flexDirection="row"><Button key={`ti${t.id}`} plain onPress={() => setTab($, 'now')}>{w.toInbox(asksOf(t))}</Button></Box>}

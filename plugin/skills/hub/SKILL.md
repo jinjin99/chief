@@ -138,6 +138,8 @@ description: chief 消息中心，用户的私人助理主会话。在 Claude Ap
 - **`kind` 是 `digest`（`source` 是 `chief`）**：每天汇总到点了。Read `digest.md` 照它写给用户，`chief mark N noted`。
 - **`kind` 是 `thing.woke`**：用户之前说「稍后再说」的事情到点了，引擎已经把它拿回进行中。看一眼现状（有会话的可以问进展），跟用户说一句这件事回来了、卡在哪、下一步；要他拍板的 `chief ask add`。`chief mark N noted --thing T`。
 - **`kind` 是 `chief.undo`**：用户在面板上撤回了一步。照 `text` 办：撤回「不做了」的，`send_message` 告诉那个会话接着做；撤回判断、撤回跳过的，那些消息重新算没判断，照平常的办法重新判断（用户多半觉得刚才不该这么办）。这条本身 `mark noted`。
+- **`kind` 是 `thing.maybe_done`（`source` 是 `chief`）**：引擎看一件事像是做完了（`why`：items 子项都办完了 / prs 提到的 PR 都合了或关了；没有开着的问题和待发出，一天没动静）。核一下：有会话就 `send_message` 问它是不是都做完了、还差什么，等它回；没会话就 `gh`、`acli` 看现状。做完了：`chief thing update T --status done` 记上结果，说一句；还没完：`chief thing update T` 记下还差什么。不推送。`chief mark N noted --thing T`。
+- **`kind` 是 `thing.session_ended`**：做这件事的会话归档了，事情还挂着。看会话最后说了什么（`list_sessions`、`search_session_transcripts`）：做完了就标办完；还要做的 `chief ask add --thing T` 问用户要不要开新会话接着做，或者 `chief thing snooze`。`chief mark N noted --thing T`。
 - **`kind` 是 `ref.changed`（`source` 是 `chief`）**：引擎查到一个 PR 变了（`why`：merged 合了 / closed 关了 / reopened 重新打开 / conflict 有冲突 / commits 推了新提交），`affected` 列着还提到它的开着的问题、待发出的回复、进行中的事情。登记、写稿时 PR 就已经合了的也会来。一样样按现状过（`text` 里有登记、写稿的时间和合并时间，比一比）：
   - 问题：不成立了（PR 合了还在问要不要 approve、要不要改）`chief ask withdraw Q`，标准输入一句为什么（「PR 已经合了」）；背景变了但还得问的，撤掉按现状重新问；本来就是合了以后的事（要不要上线）的不动。
   - 回复：按现状不对了，`chief reply redo R`（标准输入「PR 已合并，按现状重写」），再 `send_message` 让写稿的会话重写；不用发了 `chief reply drop R`；还成立的不动。

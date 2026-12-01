@@ -1290,3 +1290,58 @@ test('撤回来不及：提示发出去的在进度页能改、能删', async ($
   await ui.press({ key: 'ud5' })
   await want(ui, { type: 'Text', text: /发出去的在进度页「最近」里能改、能删/ })
 })
+
+test('看起来做完了、会话结束了：卡片上标出来，能直接办完，也能说还没完', async ($, on) => {
+  const runs: string[] = []
+  on('command.register', () => ({ value: { command: 'chief' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  memStore(on)
+  on('clock.every', () => ({ value: { cancel: () => {} } }))
+  const old = new Date(Date.now() - 30 * 3600_000).toISOString()
+  const files: Record<string, string> = {
+    ...FILES,
+    '/Users/me/chief/data/things.json': JSON.stringify({
+      things: [
+        { id: 1, title: '运费卡片', status: 'doing', progress: '都合了', events: [], updatedAt: old, log: [], items: [{ id: 1, title: '四张卡', status: 'done', updatedAt: old }] },
+        { id: 2, title: '订单列表', status: 'doing', progress: '等合', events: [], updatedAt: old, log: [] },
+        { id: 3, title: '看板更新', session: 'local_end', status: 'doing', progress: '在改', events: [], updatedAt: new Date().toISOString(), log: [] },
+      ],
+      asks: [],
+    }),
+    '/Users/me/chief/data/replies.json': JSON.stringify({ items: [] }),
+    '/Users/me/chief/data/refs.json': JSON.stringify({ prs: { 'o/r#9': { title: 'x', url: 'https://github.com/o/r/pull/9', state: 'merged', mergedAt: old, closedAt: old, conflict: false, head: 'a', checkedAt: old } }, links: { t2: ['o/r#9'] } }),
+    '/Users/me/chief/data/activity.json': JSON.stringify({ local_end: { at: old, title: 'x', last: '', permissionMode: null, archived: true } }),
+  }
+  on('fs.read', (_, e) => {
+    if (e.path === '/Users/me/chief/data/bin/chief') return { value: '#!/bin/sh' }
+    const text = files[e.path]
+    if (text === undefined) throw new Error('missing')
+    return { value: text }
+  })
+  on('process.run', (_, e) => {
+    runs.push(e.argv.slice(1).join(' '))
+    if (e.argv[0] === '/usr/bin/env') return { value: { exitCode: 0, stdout: 'HOME=/Users/me\nPATH=/usr/bin\n', stderr: '' } }
+    return { value: { exitCode: 0, stdout: '', stderr: '' } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'chief', args: '' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab-things' })
+  await want(ui, { type: 'Text', text: /^可能做完了$/ })
+  await want(ui, { type: 'Text', text: /^会话结束了$/ })
+  // 子项都办完的：说清为什么，一键办完。
+  await ui.press({ key: 'tg1' })
+  await want(ui, { type: 'Text', text: /子项都办完了/ })
+  await ui.press({ key: 'hd1' })
+  expect(runs.some(r => r === 'thing update 1 --status done')).toBe(true)
+  // PR 都合了的：列出是哪几个 PR。
+  await ui.press({ key: 'tg2' })
+  await want(ui, { type: 'Text', text: /o\/r#9/ })
+  // 会话归档的：点「还没完」就不再标。
+  await ui.press({ key: 'tg3' })
+  await want(ui, { type: 'Text', text: /会话已经归档了/ })
+  await ui.press({ key: 'hn3' })
+  expect(await ui.find({ type: 'Text', text: /会话已经归档了/ })).toBeFalsy()
+  await ui.unmount()
+})

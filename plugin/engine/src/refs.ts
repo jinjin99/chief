@@ -81,7 +81,8 @@ export interface Watcher {
 }
 
 const live = (t: Thing, now: number) => (t.status === "doing" || t.status === "waiting_you" || t.status === "waiting_others") && (!t.snooze || snoozeDue(t, now));
-const thingTexts = (t: Thing) => [...(t.keys ?? []), t.title, t.next ?? "", t.blocker ?? "", ...(t.results ?? [])];
+const thingTexts = (t: Thing) => [...(t.keys ?? []), t.title, t.next ?? "", t.blocker ?? "", ...(t.results ?? []),
+  ...(t.items ?? []).flatMap((i) => [i.title, i.progress ?? "", ...(i.results ?? [])])];
 const replyTexts = (r: Reply) => [r.source === "github" ? r.target.ref ?? "" : "", r.context.url ?? "", r.context.where, r.context.said, r.body];
 // 测试消息的回复（没有去处）发不出去，不用盯。
 const outbox = (r: Reply) => (r.status === "pending" || r.status === "failed") && Object.keys(r.target).length > 0;

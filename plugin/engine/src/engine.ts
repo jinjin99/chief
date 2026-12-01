@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { readFileSync, watch as fsWatch, type FSWatcher } from "node:fs";
 import { sessionsRoot, syncActivity, type SessionUpdate } from "./activity";
 import { archiveOld, archivedEvent } from "./archive";
+import { doneEvents } from "./done";
 import { config, liveConfig, loadConfig } from "./config";
 import { sendCheck } from "./gate";
 import { rotateLog } from "./logfile";
@@ -456,6 +457,18 @@ export class Engine {
   async refTick(now = Date.now()): Promise<void> {
     this.refs.staleDrafts(now);
     await this.refs.tick(now, this.abort.signal);
+    this.doneTick(now);
+  }
+
+  // 看起来做完了、会话已经归档的事情：交给主会话核一下（见 done.ts）。每件只交一次。
+  doneTick(now = Date.now()): void {
+    try {
+      let n = 0;
+      for (const { event, dedupe } of doneEvents(now)) if (this.emit(event, dedupe)) n++;
+      if (n > 0) log(`有 ${n} 件事看起来做完了或会话结束了，交给消息中心核一下`);
+    } catch (error) {
+      log(`看事情做完没有没成：${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   // 每天汇总：到点了交一条 digest 事件给主会话，它用 chief digest 拿材料写给你。每个时段每天一次（记在 state.json 的 digest，重启不重复）。
