@@ -1,4 +1,4 @@
-// 「进度」页：三栏，左边每件事一行（状态、几项办完、最近的进展），中间选中那件的进展、子项、历史和操作，右边它的成果；
+// 「进度」页：两栏，左边每件事一行（状态、几项办完、最近的进展），右边选中那件的进展、成果、子项、历史和操作；
 // 下面是搜以前的事、稍后再说的、办完的；
 // 最近 7 天它做了什么（判断、发出的回复、能撤回的），判断错了在这里说（timeline.tsx）。只看，要你动手的在「要你」页。
 import type { EngineInterface as Engine, RenderChildren } from 'claude-code'
@@ -104,7 +104,8 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
   )
   // 历史进展：新的在上，先显示 LOG_SHOWN 条。
   const historyBlock = (t: ThingRow) => {
-    const all = [...t.log].reverse()
+    // 最新一条就是「现在」那段的，不再列一遍。
+    const all = [...t.log].reverse().filter((l, i) => !(i === 0 && l.text === t.progress))
     const key = `log-t${t.id}`
     const full = opened.includes(key)
     return (
@@ -127,7 +128,7 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     </Box>
   )
 
-  // ── 三栏：左边每件事一行（点了选中），中间选中那件的进展、子项、历史和操作，右边它的成果。面板窄时自动排成上下。 ──
+  // ── 两栏：左边每件事一行（点了选中），右边选中那件的进展、成果、子项、历史和操作。面板窄时自动排成上下。 ──
   // 选中的记在 opened 里（sel-t<号>），没选过或选中的已经不在了，就选排在最前的那件。
   const picked = opened.filter(k => k.startsWith('sel-t')).map(k => Number(k.slice(5))).at(-1)
   const sel = sorted.find(t => t.id === picked) ?? sorted[0]
@@ -145,9 +146,9 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     const line = act(t)?.waiting ? `${w.asksYou}${act(t)!.waiting}` : t.blocker ? w.blockedOn(t.blocker) : l.text
     return (
       <Box key={`t${t.id}`} flexDirection="column" borderStyle="round" borderColor={on ? 'claude' : c.hot ? c.color : 'inactive'} paddingX="sm" paddingY="xs" marginTop="xs">
+        <Text size="caption" wrap="truncate-end"><Text color={c.color} dimColor={c.color === undefined}>{c.label}</Text>{doneCount(t) ? <Text dimColor>{T.gap}{doneCount(t)}</Text> : null}</Text>
         <Button key={`tg${t.id}`} plain onPress={() => select($, 'sel-t', `sel-t${t.id}`)}>
-          <Text size="caption" color={c.color} dimColor={c.color === undefined}>{c.label}{T.gap}</Text><Text weight="semibold">{short(t.title, 48)}</Text>
-          {doneCount(t) && <Text size="caption" dimColor>{T.gap}{doneCount(t)}</Text>}
+          <Text weight="semibold">{short(t.title, 60)}</Text>
         </Button>
         <Text size="footnote" dimColor={!(act(t)?.waiting || t.blocker)} color={act(t)?.waiting || t.blocker ? 'error' : undefined} wrap="truncate-end">{line}</Text>
       </Box>
@@ -161,7 +162,7 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     </Box>
   )
 
-  // 中栏：选中那件做到哪了。操作只留三个：去会话、办完了、⋯（问进展、稍后再说、批注、不做了在 ⋯ 里）。
+  // 右栏：选中那件做到哪了。操作只留三个：去会话、办完了、⋯（问进展、稍后再说、批注、不做了在 ⋯ 里）。
   const detail = (t: ThingRow) => {
     const c = chip(t)
     const more = opened.includes(`more-t${t.id}`)
@@ -202,7 +203,8 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
         {/* 会话自己说的比主会话记的新：会话的话更准，放前面；主会话记的标明是它记的、可能过时。 */}
         {fresh && block(w.sessionSaid(ago(fresh.at)), md(ui, tidy(fresh.last, true)))}
         {t.progress && block(fresh ? w.hubNoted(ago(t.updatedAt)) : w.nowLabel, md(ui, tidy(t.progress, true), fresh !== null))}
-        {block(w.next, <Text size="footnote" wrap="wrap">{t.next ? tidy(t.next) : w.unclear}</Text>)}
+        {t.next && block(w.next, <Text size="footnote" wrap="wrap">{tidy(t.next)}</Text>)}
+        {block(w.outcomes, outcomes(t))}
         {(t.items ?? []).length > 0 && block(w.items, (
           <Box flexDirection="column" gap="xs">
             {open.map(x => itemRow(t, x))}
@@ -211,12 +213,12 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
               : <Box flexDirection="row"><Button key={foldKey} plain onPress={() => toggle($, foldKey)}>{`▸ ${w.itemsClosed(closed.length)}`}</Button></Box>)}
           </Box>
         ))}
-        {t.log.length > 0 && block(w.history, historyBlock(t))}
+        {t.log.some(l => l.text !== t.progress) && block(w.history, historyBlock(t))}
       </Box>
     )
   }
 
-  // 右栏：成果。整件事的在前（只显示最近的几条，其余点「全部」），再按子项分组（办完的子项的成果也在这）。
+  // 成果：整件事的在前（只显示最近的几条，其余点「全部」），再按子项分组（办完的子项的成果也在这）。
   const outcomes = (t: ThingRow) => {
     const all = [...(t.results ?? [])].reverse()
     const fullKey = `res-t${t.id}`
@@ -305,15 +307,14 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
       {active.length === 0 && <Box marginTop="sm"><Text dimColor>{w.none}</Text></Box>}
       {sel && (
         <Box flexDirection="row" flexWrap="wrap" gap="lg" alignItems="flex-start" marginTop="sm">
-          {column('col-list', 3, null, (
+          {column('col-list', 2, null, (
             <Box flexDirection="column">
               {hot.map(listRow)}
               {rest.length > 0 && hot.length > 0 && section(w.moving, rest.length)}
               {rest.map(listRow)}
             </Box>
           ))}
-          {column('col-detail', 4, null, <Box borderStyle="round" borderColor="claude" paddingX="md" paddingY="sm" marginTop="xs">{detail(sel)}</Box>)}
-          {column('col-outcomes', 3, <Box marginTop="xs"><Text size="footnote" weight="semibold">{w.outcomes}</Text></Box>, outcomes(sel))}
+          {column('col-detail', 3, null, <Box borderStyle="round" borderColor="claude" paddingX="md" paddingY="sm" marginTop="xs">{detail(sel)}</Box>)}
         </Box>
       )}
 

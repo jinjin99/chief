@@ -189,7 +189,7 @@ test('面板：主会话状态、要你定、待发出；按钮各做各的', as
   await ui.press({ key: 'sd7' })
   expect(runs.at(-1)?.argv.slice(1).join(' ')).toBe('reply confirm 7')
 
-  // 进度：三栏。左边每件事一行，状态标签在前；中间是选中那件（没选过就是排最前的）做到哪；右边是它的成果。
+  // 进度：两栏。左边每件事一行，状态标签在上；右边是选中那件（没选过就是排最前的）做到哪、成果。
   await ui.press({ key: 'tab-things' })
   expect(await ui.find({ type: 'Text', text: /最要紧/ })).toBeFalsy()
   await want(ui, { type: 'Text', text: /^1 件在做 · 1 件要你留意 · 最近 7 天办完 1 件$/ })
@@ -201,7 +201,7 @@ test('面板：主会话状态、要你定、待发出；按钮各做各的', as
   // 子项：没办完的一行一个，路径只留文件名；办完的收着。历史进展新的在上。
   await want(ui, { type: 'Text', text: /等后端发版，稿子在 9-1\.md/ })
   await ui.press({ key: 'itc-t1' })
-  // 成果：整件事的、每个子项的都在右栏。
+  // 成果：整件事的、每个子项的都在详情里。
   await want(ui, { type: 'Text', text: /^成果$/ })
   await want(ui, { text: /PR #12/ })
   await want(ui, { text: /PR #13/ })
