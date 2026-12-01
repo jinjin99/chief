@@ -99,7 +99,9 @@ export function replyGist(r: ReplyRow): string {
 // links 为 false 时 Markdown 链接只留文字（一行显示的地方）。
 export function tidy(text: string, links = false): string {
   const out = text.replace(/^[「"]?chief\s*(?:进展|完成|要你定|回复)\s*#?\s*\d*[」"]?\s*[：:]?\s*/i, '').replace(/(?<![\w/.:~-])(?:~|\/(?:Users|home|private|tmp|var))\/[^\s，。、；：）)」』"'`]+/g, p => p.split('/').filter(Boolean).pop() ?? p)
-  return links ? out : out.replace(/\[([^\]\n]+)\]\((?:https?:\/\/[^\s)]+)\)/g, '$1')
+  // 光秃秃的 GitHub PR、issue 链接写成「仓库#号」（admin.returnscenter.com → admin）。
+  const gh = out.replace(/(?<![(\w/])https:\/\/github\.com\/[\w.-]+\/([\w-]+)[\w.-]*\/(?:pull|issues)\/(\d+)[^\s)，。、；]*/g, (url, repo: string, n: string) => (links ? `[${repo}#${n}](${url})` : `${repo}#${n}`))
+  return links ? gh : gh.replace(/\[([^\]\n]+)\]\((?:https?:\/\/[^\s)]+)\)/g, '$1')
 }
 
 export function gist(text: string, max = 70): string {

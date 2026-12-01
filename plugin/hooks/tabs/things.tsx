@@ -23,6 +23,9 @@ const SAFE_URL = /^https?:\/\/[^\s()<>[\]]+$/
 // 点开卡片先显示几条历史进展（再点「全部」看留下的所有条）。
 const LOG_SHOWN = 10
 
+// 整件事的成果先显示最近几条。
+const RESULTS_SHOWN = 5
+
 export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], found: { q: string; hits: SearchHit[]; error?: string } | null = null) {
   const { Box, Text, Button } = ui
   const T = dict()
@@ -213,9 +216,11 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     )
   }
 
-  // 右栏：成果。整件事的在前，再按子项分组（办完的子项的成果也在这）。
+  // 右栏：成果。整件事的在前（只显示最近的几条，其余点「全部」），再按子项分组（办完的子项的成果也在这）。
   const outcomes = (t: ThingRow) => {
-    const own = t.results ?? []
+    const all = [...(t.results ?? [])].reverse()
+    const fullKey = `res-t${t.id}`
+    const own = opened.includes(fullKey) ? all : all.slice(0, RESULTS_SHOWN)
     const byItem = (t.items ?? []).filter(x => (x.results ?? []).length > 0)
     if (own.length === 0 && byItem.length === 0) return <Text size="footnote" dimColor wrap="wrap">{w.noOutcomes}</Text>
     return (
@@ -224,6 +229,7 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
           <Box flexDirection="column">
             {byItem.length > 0 && <Text size="footnote" weight="semibold">{w.thingOutcomes}</Text>}
             {own.map((r, i) => <Box key={`rs${t.id}-${i}`}>{md(ui, tidy(r, true))}</Box>)}
+            {all.length > RESULTS_SHOWN && <Box flexDirection="row"><Button key={fullKey} plain onPress={() => toggle($, fullKey)}>{opened.includes(fullKey) ? T.less : w.historyAll(all.length)}</Button></Box>}
           </Box>
         )}
         {byItem.map(x => (
