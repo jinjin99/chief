@@ -59,6 +59,9 @@ export function ensureHome(): void {
 
 // 数据文件的格式版本：writeJson 写这些文件时盖上 version，chief 每次起来按它升级旧文件（见 migrate.ts）。
 // 改了某个文件的样子：这里加一，migrate.ts 里补一步。
+// 事情的进展历史留多少条（面板点开卡片看最近的）。
+export const MAX_LOG = 100;
+
 export const SCHEMA: Readonly<Record<string, number>> = {
   "state.json": 1, "replies.json": 1, "things.json": 1, "rules.json": 1, "evals.json": 1, "settings.json": 1, "hub.json": 1, "config.json": 1,
   "undo.json": 1,

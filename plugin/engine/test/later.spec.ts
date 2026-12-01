@@ -157,6 +157,25 @@ describe("撤回", () => {
     expect(t.asks[1]).toMatchObject({ status: "withdrawn", reason: "对方回了" });
   });
 
+  it("办完了也能撤回：回到原来的状态，一起撤掉的问题回来，告诉主会话还没完", () => {
+    const h = home();
+    chief(h, "", "thing", "add", "--title", "看板更新", "--session", "local_abc");
+    chief(h, JSON.stringify({ question: "要不要发群里？", suggest: "发" }), "ask", "add", "--thing", "1");
+    chief(h, "", "thing", "update", "1", "--status", "done");
+    const list = JSON.parse(chief(h, null, "undo", "--list"));
+    expect(list[0]).toMatchObject({ kind: "done", label: "办完了：看板更新", thing: { id: 1, status: "waiting_you" } });
+    chief(h, null, "undo");
+    const t = json(h, "things.json");
+    expect(t.things[0].status).toBe("waiting_you");
+    expect(t.asks[0]).toMatchObject({ status: "open" });
+    expect(t.things[0].log.at(-1).text).toBe("你撤回了「办完了」，接着做");
+    expect(lines(h, "events.jsonl").at(-1)).toMatchObject({ kind: "chief.undo", title: "撤回了办完了：看板更新" });
+    // 已经办完的再标一次办完：不再记一笔。
+    chief(h, "", "thing", "update", "1", "--status", "done");
+    chief(h, "", "thing", "update", "1", "--status", "done");
+    expect(JSON.parse(chief(h, null, "undo", "--list")).filter((x: { undone?: string }) => !x.undone)).toHaveLength(1);
+  });
+
   it("不做了：撤回回到原来的状态，告诉主会话让会话接着做；撤过的不能再撤；后来又动过的撤不回", () => {
     const h = home();
     chief(h, "在压测", "thing", "add", "--title", "PROJ-123 压测", "--session", "local_abc", "--status", "waiting_others");

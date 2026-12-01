@@ -21,12 +21,15 @@ export async function triage(args: string[]): Promise<void> {
     const items = pending().map((e) => {
       const base = { id: e.id, title: e.title, from: e.from, text: e.text.slice(0, MAX_TEXT), scenario: SCENARIOS[scenarioOf(e)] };
       if (e.kind !== "session.update") return { kind: "message" as const, ...base };
-      const x = t.things.find((y) => y.session === e.keys[0] && y.status !== "done" && y.status !== "dropped");
+      // 一个会话挂着好几件没办完的事：这条说的是哪件，交给主会话判断（thing 为 null，many 是件数）。
+      const open = t.things.filter((y) => y.session === e.keys[0] && y.status !== "done" && y.status !== "dropped");
+      const x = open.length === 1 ? open[0] : undefined;
       const asks = x ? t.asks.filter((a) => a.thing === x.id && a.status === "open").map((a) => a.question) : [];
       const waiting = x ? replies.filter((r) => r.thing === x.id && (r.status === "pending" || r.status === "failed")).map((r) => `给 ${r.context?.who ?? "对方"}：${oneLine(r.body, 80)}`) : [];
       return {
         kind: "session" as const, ...base,
         thing: x ? { id: x.id, title: x.title, status: x.status, progress: x.progress, next: x.next ?? "", blocker: x.blocker ?? "", asks, replies: waiting } : null,
+        ...(open.length > 1 ? { many: open.length } : {}),
       };
     });
     const rules = { notes: policy.notes, custom: policy.custom.map((c) => ({ when: c.when, handle: c.handle, brief: c.brief ?? "" })) };

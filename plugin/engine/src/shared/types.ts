@@ -137,6 +137,21 @@ export interface Thing {
   updatedAt: string;
   // 进展的历史，新的在后，只留最近的。
   log: { at: string; text: string }[];
+  // 子项：一件事下面的几个小交付（一张单、一个 PR 栈、一份文档），各自做到哪、出了什么结果。
+  items?: ThingItem[];
+}
+
+export interface ThingItem {
+  // 事情里从 1 开始编。
+  id: number;
+  title: string;
+  // 要你定的问题挂在整件事上，子项没有「等你定」。
+  status: "doing" | "waiting_others" | "done" | "dropped";
+  // 最近一句进展。
+  progress?: string;
+  // 结果：PR 链接、文档、结论，新的在后。
+  results?: string[];
+  updatedAt: string;
 }
 
 export interface Ask {
@@ -170,11 +185,11 @@ export interface ThingsFile {
 export interface UndoEntry {
   id: number;
   at: string;
-  // drop：事情标成不做了；mark：主会话把几条消息判断成只记下 / 忽略；skip：跳过积下的旧消息。
-  kind: "drop" | "mark" | "skip";
+  // drop：事情标成不做了；done：标成办完了；mark：主会话把几条消息判断成只记下 / 忽略；skip：跳过积下的旧消息。
+  kind: "drop" | "done" | "mark" | "skip";
   // 给人看的一句（不带 chief 的编号）。
   label: string;
-  // drop：这件事原来是什么状态。
+  // drop / done：这件事原来是什么状态。
   thing?: { id: number; status: Thing["status"] };
   // mark / skip：每条消息原来怎么处理的（null：原来没判断）。
   events?: { id: number; before: Dispatch | null }[];

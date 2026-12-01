@@ -10,7 +10,7 @@ import { checkTarget, exportList, exportTo, purgePlan, runPurge } from "../src/c
 import { Engine, flushHeld, say } from "../src/engine";
 import { msg } from "../src/messages";
 import { heldSince, holdIfQuiet, takeHeld } from "../src/quiet";
-import { loadUndo, recordDrop, recordSkip } from "../src/undo";
+import { loadUndo, recordFinish, recordSkip } from "../src/undo";
 import { MemorySecretStore } from "../src/secrets";
 import { dueDigests, parseQuietRange, quietState } from "../src/shared/schedule";
 import { appendEvent, loadState, paths, readEvents, writeJson } from "../src/store";
@@ -122,7 +122,7 @@ describe("通知的语言（config.json 的 locale）", () => {
     expect(msg().keyTitle).toBe('chief · The "send as you" key changed');
     expect(msg().corruptHealth("state.json", false, "/tmp/x")).toBe("state.json is broken (moved away, using defaults): copy at /tmp/x");
     recordSkip(new Date().toISOString(), [1, 2, 3]);
-    recordDrop(new Date().toISOString(), { id: 1, title: "PROJ-123 load test" }, "doing");
+    recordFinish(new Date().toISOString(), { id: 1, title: "PROJ-123 load test" }, "doing", "dropped");
     expect(loadUndo().items.map((x) => x.label)).toEqual(["Skipped 3 backlog messages", "Dropped: PROJ-123 load test"]);
     expect(msg().replyMaybeSent("chat.postMessage exceeded itemDeadlineMs")).toBe("Network timeout: Slack may have received it. Check in Slack first; resend only if it is not there. (Original: chat.postMessage exceeded itemDeadlineMs)");
     setConfig("locale", "zh");

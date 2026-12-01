@@ -2,11 +2,11 @@
 // 最近 7 天它做了什么（判断、发出的回复、能撤回的），判断错了在这里说（timeline.tsx）。只看，要你动手的在「要你」页。
 import type { EngineInterface as Engine, RenderChildren } from 'claude-code'
 
-import type { SearchHit, Snapshot, ThingRow } from '../../types'
+import type { SearchHit, Snapshot, ThingItemRow, ThingRow } from '../../types'
 import { clearSearch, finish, openSession, search, setTab, snooze, tell, toggle, wake } from '../actions'
 import { timeline } from './timeline'
 import { t as dict } from '../i18n'
-import { ago, annotateBox, annotateButton, awake, daysLeft, gist, live, md, short, snoozed, startOfToday, wakeLabel, type Els } from '../ui'
+import { ago, annotateBox, annotateButton, awake, daysLeft, gist, live, md, short, snoozed, startOfToday, tidy, wakeLabel, type Els } from '../ui'
 
 // 稍后再说的几个快捷选项：until 是 chief thing snooze 认的写法。
 // 名字在 i18n.ts 的 things.later / laterSay 里。
@@ -18,6 +18,9 @@ const LATER = [
 
 // 搜出来的链接只认普通的网址，再放进 Markdown。
 const SAFE_URL = /^https?:\/\/[^\s()<>[\]]+$/
+
+// 点开卡片先显示几条历史进展（再点「全部」看留下的所有条）。
+const LOG_SHOWN = 10
 
 export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], found: { q: string; hits: SearchHit[]; error?: string } | null = null) {
   const { Box, Text, Button } = ui
@@ -44,8 +47,8 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
   // 「最近」：chief 记的进展和会话最新说的话，取新的那个，带上时间。每张卡都有这一行。
   const latest = (t: ThingRow): { when: string; text: string; fromSession: boolean } => {
     const f = live_(t)
-    if (f) return { when: ago(f.at), text: gist(f.last, 90), fromSession: true }
-    return { when: ago(t.updatedAt), text: t.progress || w.noReport, fromSession: false }
+    if (f) return { when: ago(f.at), text: gist(tidy(f.last), 90), fromSession: true }
+    return { when: ago(t.updatedAt), text: tidy(t.progress) || w.noReport, fromSession: false }
   }
   // 会话是「跳过权限」模式而主会话不是：主会话发过去的消息会被扣住。
   const bypass = (t: ThingRow) => {
@@ -80,6 +83,48 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
 
   const goSession = (t: ThingRow) => openSession($, t.session ?? '', t.title)
 
+  // 子项：没办完的在前，各一行状态、标题、最近的进展，下面是它的结果；办完、不做了的收成一段，点开看结果。
+  const closedItem = (x: ThingItemRow) => x.status === 'done' || x.status === 'dropped'
+  const itemRow = (t: ThingRow, x: ThingItemRow) => (
+    <Box key={`it${t.id}-${x.id}`} flexDirection="column">
+      <Text size="footnote" wrap="wrap">
+        <Text color={x.status === 'done' ? 'success' : undefined} dimColor={x.status !== 'done'}>{x.status === 'done' ? '✓ ' : x.status === 'dropped' ? '✕ ' : `${w.itemStatus[x.status]}${T.gap}`}</Text>
+        <Text weight="semibold" dimColor={x.status === 'dropped'}>{x.title}</Text>
+        {x.progress && !closedItem(x) ? <Text dimColor>{T.gap}{tidy(x.progress)}<Text>{T.gap}{ago(x.updatedAt)}</Text></Text> : null}
+      </Text>
+      {(x.results ?? []).map((r, i) => <Box key={`ir${t.id}-${x.id}-${i}`} paddingLeft="md">{md(ui, tidy(r, true), true)}</Box>)}
+    </Box>
+  )
+  const itemsBlock = (t: ThingRow) => {
+    const items = t.items ?? []
+    const open = items.filter(x => !closedItem(x))
+    const closed = items.filter(closedItem)
+    const foldKey = `itc-t${t.id}`
+    return (
+      <Box flexDirection="column" gap="xs">
+        {open.map(x => itemRow(t, x))}
+        {closed.length > 0 && (open.length === 0 || opened.includes(foldKey)
+          ? closed.map(x => itemRow(t, x))
+          : <Box flexDirection="row"><Button key={foldKey} plain onPress={() => toggle($, foldKey)}>{`▸ ${w.itemsClosed(closed.length)}`}</Button></Box>)}
+      </Box>
+    )
+  }
+
+  // 历史进展：新的在上，先显示 LOG_SHOWN 条。
+  const historyBlock = (t: ThingRow) => {
+    const all = [...t.log].reverse()
+    const key = `log-t${t.id}`
+    const full = opened.includes(key)
+    return (
+      <Box flexDirection="column">
+        {(full ? all : all.slice(0, LOG_SHOWN)).map((l, i) => (
+          <Text key={`lg${t.id}-${i}`} size="footnote" wrap="wrap"><Text dimColor>{ago(l.at)}{T.gap}</Text>{tidy(l.text)}</Text>
+        ))}
+        {all.length > LOG_SHOWN && <Box flexDirection="row"><Button key={key} plain onPress={() => toggle($, key)}>{full ? T.less : w.historyAll(all.length)}</Button></Box>}
+      </Box>
+    )
+  }
+
   // 稍后再说：三个快捷选项。
   const laterChoices = (t: ThingRow) => (
     <Box flexDirection="row" gap="sm" flexWrap="wrap" alignItems="center">
@@ -110,6 +155,7 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
           <Box flexShrink={1}>
             <Button key={`tg${t.id}`} plain onPress={() => toggle($, key)}>
               <Text size="caption" color={c.color} dimColor={c.color === undefined}>{c.label}{T.gap}</Text><Text weight="semibold">{short(t.title, 60)}</Text>
+              {(t.items ?? []).length > 0 && <Text size="caption" dimColor>{T.gap}{w.itemsDone((t.items ?? []).filter(x => x.status === 'done').length, (t.items ?? []).filter(x => x.status !== 'dropped').length)}</Text>}
             </Button>
           </Box>
           {t.due ? <Text size="caption" dimColor>{w.dueOn(t.due)}</Text> : null}
@@ -123,10 +169,12 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
         {isOpen && (
           <Box flexDirection="column" gap="md" marginTop="xs">
             {/* 会话自己说的比主会话记的新：会话的话更准，放前面；主会话记的标明是它记的、可能过时。 */}
-            {fresh && block(w.sessionSaid(ago(fresh.at)), md(ui, fresh.last))}
+            {fresh && block(w.sessionSaid(ago(fresh.at)), md(ui, tidy(fresh.last, true)))}
             {block(w.next, <Text size="footnote" wrap="wrap">{t.next ?? w.unclear}</Text>)}
-            {t.progress && block(fresh ? w.hubNoted(ago(t.updatedAt)) : w.nowLabel, <Text size="footnote" dimColor={fresh !== null} wrap="wrap">{t.progress}</Text>)}
-            {(t.results ?? []).length > 0 && block(w.results, <Box flexDirection="column">{(t.results ?? []).map((r, i) => <Box key={`rs${t.id}-${i}`}>{md(ui, r)}</Box>)}</Box>)}
+            {t.progress && block(fresh ? w.hubNoted(ago(t.updatedAt)) : w.nowLabel, md(ui, tidy(t.progress, true), fresh !== null))}
+            {(t.items ?? []).length > 0 && block(w.items, itemsBlock(t))}
+            {(t.results ?? []).length > 0 && block(w.results, <Box flexDirection="column">{(t.results ?? []).map((r, i) => <Box key={`rs${t.id}-${i}`}>{md(ui, tidy(r, true))}</Box>)}</Box>)}
+            {t.log.length > 0 && block(w.history, historyBlock(t))}
             {bypass(t) && <Text size="caption" color="warning" wrap="wrap">{w.bypass}</Text>}
           </Box>
         )}

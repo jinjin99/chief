@@ -51,6 +51,17 @@ export type ThingRow = {
   events: number[]
   updatedAt: string
   log: { at: string; text: string }[]
+  // 子项：一件事下面的几个小交付，各自的状态、最近一句进展、结果。
+  items?: ThingItemRow[]
+}
+
+export type ThingItemRow = {
+  id: number
+  title: string
+  status: 'doing' | 'waiting_others' | 'done' | 'dropped'
+  progress?: string
+  results?: string[]
+  updatedAt: string
 }
 
 export type AskRow = {
@@ -111,7 +122,7 @@ export type Reviews = Record<string, { ok: boolean; note?: string; at: string }>
 
 // 能撤回的操作（undo.json）：不做了、只记下 / 忽略、跳过积下的。undone 是撤回的时间。
 // events：只记下 / 忽略的那几条消息（进度页的「最近」把撤回挂在那条判断上）。
-export type UndoRow = { id: number; at: string; kind: 'drop' | 'mark' | 'skip'; label: string; undone?: string; events?: { id: number }[] }
+export type UndoRow = { id: number; at: string; kind: 'drop' | 'done' | 'mark' | 'skip'; label: string; undone?: string; events?: { id: number }[] }
 
 // chief search 的一条结果。
 export type SearchHit = {

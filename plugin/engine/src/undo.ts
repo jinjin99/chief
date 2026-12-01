@@ -3,7 +3,7 @@
 // chief undo 照原样改回去，再交给主会话一条 chief.undo：撤回的消息重新算没判断，要它重新办；撤回的「不做了」要它告诉会话接着做。
 import { readLines, rewriteLines } from "./archive";
 import { msg } from "./messages";
-import { addEvent, loadDispatch, paths, readEvents, readJson, updateJson, withLock, type ChiefEvent, type Decision, type Dispatch, type Thing, type ThingsFile, type UndoEntry, type UndoFile } from "./store";
+import { MAX_LOG, addEvent, loadDispatch, paths, readEvents, readJson, updateJson, withLock, type ChiefEvent, type Decision, type Dispatch, type Thing, type ThingsFile, type UndoEntry, type UndoFile } from "./store";
 
 export const MAX_UNDO = 50;
 
@@ -48,8 +48,9 @@ export function recordSkip(at: string, ids: number[]): void {
   recordUndo({ at, kind: "skip", label: msg().undoSkip(ids.length), events: ids.map((id) => ({ id, before: null })) });
 }
 
-export function recordDrop(at: string, thing: Pick<Thing, "id" | "title">, status: Thing["status"]): void {
-  recordUndo({ at, kind: "drop", label: msg().undoDrop(thing.title), thing: { id: thing.id, status } });
+// 事情标成不做了、办完了：记下原来的状态。
+export function recordFinish(at: string, thing: Pick<Thing, "id" | "title">, status: Thing["status"], how: "done" | "dropped"): void {
+  recordUndo({ at, kind: how === "done" ? "done" : "drop", label: how === "done" ? msg().undoDone(thing.title) : msg().undoDrop(thing.title), thing: { id: thing.id, status } });
 }
 
 const EMPTY_THINGS: ThingsFile = { nextThing: 1, nextAsk: 1, things: [], asks: [] };
@@ -59,7 +60,7 @@ export function undoEntry(entry: UndoEntry, now = new Date()): string {
   if (entry.undone) throw new Error("这一笔已经撤回过了");
   const at = now.toISOString();
   let said: string;
-  if (entry.kind === "drop") said = undoDrop(entry, at);
+  if (entry.kind === "drop" || entry.kind === "done") said = undoFinish(entry, at);
   else said = undoMarks(entry, at);
   updateUndo((u) => {
     const x = u.items.find((y) => y.id === entry.id);
@@ -68,29 +69,33 @@ export function undoEntry(entry: UndoEntry, now = new Date()): string {
   return said;
 }
 
-function undoDrop(entry: UndoEntry, at: string): string {
+function undoFinish(entry: UndoEntry, at: string): string {
   const want = entry.thing ?? (() => {
     throw new Error("撤回记录缺了事情");
   })();
+  const done = entry.kind === "done";
+  const word = done ? "办完了" : "不做了";
   const t = updateJson<ThingsFile, Thing>(paths().things, { ...EMPTY_THINGS, things: [], asks: [] }, (all) => {
     const x = all.things.find((y) => y.id === want.id);
     if (!x) throw new Error("这件事已经归档了，撤不回");
-    if (x.status !== "dropped") throw new Error("这件事现在不是「不做了」，不用撤");
+    if (x.status !== (done ? "done" : "dropped")) throw new Error(`这件事现在不是「${word}」，不用撤`);
     x.status = want.status;
     x.updatedAt = at;
-    // 标成不做了时一起撤掉的问题（closedAt 就是那一下）：拿回来接着等你定。
+    // 标成不做了、办完了时一起撤掉的问题（closedAt 就是那一下）：拿回来接着等你定。
     for (const a of all.asks) {
       if (a.thing !== x.id || a.status !== "withdrawn" || a.closedAt !== entry.at) continue;
       a.status = "open";
       delete a.reason;
       delete a.closedAt;
     }
-    x.log = [...x.log, { at, text: "你撤回了「不做了」，接着做" }].slice(-30);
+    x.log = [...x.log, { at, text: `你撤回了「${word}」，接着做` }].slice(-MAX_LOG);
     return { ...x };
   });
   addEvent({
-    at, source: "session", kind: "chief.undo", title: `撤回了不做了：${t.title}`.slice(0, 200), url: null, from: "你",
-    text: `用户撤回了「不做了」：事情 #${t.id}「${t.title}」接着做（状态回到 ${t.status}）。${t.session ? `之前让会话 ${t.session} 停下了，用 send_message 告诉它接着做。` : "它没有会话，记一笔就行。"}这条 mark noted --thing ${t.id}。`,
+    at, source: "session", kind: "chief.undo", title: `撤回了${word}：${t.title}`.slice(0, 200), url: null, from: "你",
+    text: done
+      ? `用户撤回了「办完了」：事情 #${t.id}「${t.title}」还没完（状态回到 ${t.status}）。${t.session ? `会话 ${t.session} 要是以为做完了，用 send_message 告诉它接着做。` : "它没有会话，记一笔就行。"}这条 mark noted --thing ${t.id}。`
+      : `用户撤回了「不做了」：事情 #${t.id}「${t.title}」接着做（状态回到 ${t.status}）。${t.session ? `之前让会话 ${t.session} 停下了，用 send_message 告诉它接着做。` : "它没有会话，记一笔就行。"}这条 mark noted --thing ${t.id}。`,
     why: ["undo"], keys: [...(t.keys ?? []), ...(t.session ? [t.session] : [])], reply: {},
   });
   return `「${t.title}」接着做了，已告诉主会话`;

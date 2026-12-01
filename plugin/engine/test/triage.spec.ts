@@ -83,6 +83,11 @@ describe("扣不扣", () => {
     expect(shouldHold(update({ kind: "thing.woke" }), doing)).toBe(false);
   });
 
+  it("会话挂着好几件没办完的事：不扣，记到哪件要主会话判断", () => {
+    const two = { ...none, things: [thing({ session: "local_abc" }), thing({ id: 2, title: "OS 加一行", session: "local_abc" })] };
+    expect(shouldHold(update(), two)).toBe(false);
+  });
+
   it("关掉分诊就都不扣", () => {
     writeFileSync(join(h, "config.json"), JSON.stringify({ triage: false }));
     expect(shouldHold(thread(), none)).toBe(false);

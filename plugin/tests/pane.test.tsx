@@ -45,7 +45,8 @@ const FILES: Record<string, string> = {
   '/Users/me/chief/data/dispatch.json': JSON.stringify({ 1: {}, 2: {}, 3: {}, 4: {}, 5: {}, 6: {}, 7: {}, 8: {} }),
   '/Users/me/chief/data/things.json': JSON.stringify({
     things: [
-      { id: 1, title: 'PROJ-479 接口改造', session: 'local_abc', status: 'waiting_you', progress: '改完了，等你定上线时间', next: '等你定了就提测', blocker: '等后端接口', results: ['[PR #12](https://github.com/o/r/pull/12)'], due: new Date().toISOString().slice(0, 10), events: [9], updatedAt: now, log: [{ at: now, text: '开了会话' }, { at: now, text: '改完了，等你定上线时间' }] },
+      { id: 1, title: 'PROJ-479 接口改造', session: 'local_abc', status: 'waiting_you', progress: '改完了，等你定上线时间', next: '等你定了就提测', blocker: '等后端接口', results: ['[PR #12](https://github.com/o/r/pull/12)'], due: new Date().toISOString().slice(0, 10), events: [9], updatedAt: now, log: [{ at: now, text: '开了会话' }, { at: now, text: '改完了，等你定上线时间' }],
+        items: [{ id: 1, title: '接口改造', status: 'done', results: ['[PR #13](https://github.com/o/r/pull/13)'], updatedAt: now }, { id: 2, title: '联调', status: 'waiting_others', progress: '等后端发版，稿子在 /Users/me/chief/data/drafts/9-1.md', updatedAt: now }] },
       { id: 2, title: 'o/r#3 review', session: 'local_def', status: 'done', progress: '已批准', events: [10], updatedAt: now, log: [] },
     ],
     asks: [{ id: 3, thing: 1, question: 'Joe 问能不能本周上线', suggest: '回复下周二上线', status: 'open', at: now, reply: 5 }],
@@ -194,8 +195,15 @@ test('面板：主会话状态、要你定、待发出；按钮各做各的', as
   await want(ui, { type: 'Text', text: /^1 件在做 · 1 件要你留意 · 最近 7 天办完 1 件$/ })
   await want(ui, { type: 'Text', text: /卡在：等后端接口/ })
   expect(await ui.find({ type: 'Text', text: /等你定了就提测/ })).toBeFalsy()
+  await want(ui, { type: 'Text', text: /1\/2 项办完/ })
   await ui.press({ key: 'tg1' })
   await want(ui, { type: 'Text', text: /等你定了就提测/ })
+  // 子项：没办完的一行一个，路径只留文件名；办完的收着，点开看结果。历史进展新的在上。
+  await want(ui, { type: 'Text', text: /等后端发版，稿子在 9-1\.md/ })
+  await ui.press({ key: 'itc-t1' })
+  await want(ui, { text: /PR #13/ })
+  await want(ui, { type: 'Text', text: /历史进展/ })
+  await want(ui, { type: 'Text', text: /开了会话/ })
   // 你在子会话里推进的，面板也看得到；跳过权限模式的会话会提醒。
   await want(ui, { text: /接口联调完了，在等后端发版/ })
   await want(ui, { type: 'Text', text: /权限模式不一样/ })

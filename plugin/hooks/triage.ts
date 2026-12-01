@@ -52,6 +52,8 @@ type Run = (args: string[], stdin?: string) => Promise<{ exitCode: number; stdou
 async function settle($: Engine, run: Run, model: string, rules: Rules, it: Item) {
   const name = MODELS[model]!
   const wake = (reason: string) => run(['triage', 'wake', String(it.id)], reason)
+  // 会话挂着好几件事：记到哪件要主会话判断，不用先问模型。
+  if (it.kind === 'session' && it.many) return void (await wake(`这个会话挂着 ${it.many} 件事，记到哪件要主会话判断`))
   const r = await $.model.complete({ model, system: SYSTEM, prompt: promptOf(rules, it), maxTokens: 1024, effort: 'low', timeoutMs: 60_000 })
   const v = r.isAnswered ? parseVerdict(r.text, it.kind) : null
   if (!v) return void (await wake(`${name} 没给出判断`))

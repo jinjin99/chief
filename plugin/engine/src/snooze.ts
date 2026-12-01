@@ -1,7 +1,7 @@
 // 稍后再说：事情先收起来，到点再拿出来。chief thing snooze / wake 改 things.json 的 snooze，引擎每分钟看一眼到点的（wakeDue），
 // 叫醒（去掉 snooze）、弹个通知，再交给主会话一条 thing.woke，让它重新跟进。
 // 时间按这台电脑的时区算。
-import { loadThings, paths, updateJson, type Thing, type ThingsFile } from "./store";
+import { MAX_LOG, loadThings, paths, updateJson, type Thing, type ThingsFile } from "./store";
 
 const WEEKDAYS: Record<string, number> = {
   日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6,
@@ -129,7 +129,7 @@ export function wakeDue(now = Date.now()): Thing[] {
       if (!snoozeDue(x, now)) continue;
       delete x.snooze;
       if (x.status === "done" || x.status === "dropped") continue;
-      x.log = [...x.log, { at, text: "稍后再说的时间到了，拿出来接着跟" }].slice(-30);
+      x.log = [...x.log, { at, text: "稍后再说的时间到了，拿出来接着跟" }].slice(-MAX_LOG);
       out.push({ ...x });
     }
     return out;

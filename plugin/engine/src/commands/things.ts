@@ -3,9 +3,9 @@ import { MAX_TEXT, SESSION, fail, flag, num, oneLine, oops, plainOnly, stdinText
 import { KEY } from "../keys";
 import { msg } from "../messages";
 import { serviceState } from "../launchd";
-import { loadDispatch, loadReplies, loadThings, paths, readEvents, updateJson, type Ask, type Thing, type ThingsFile } from "../store";
+import { MAX_LOG, loadDispatch, loadReplies, loadThings, paths, readEvents, updateJson, type Ask, type Thing, type ThingItem, type ThingsFile } from "../store";
 import { parseUntil } from "../snooze";
-import { recordDrop } from "../undo";
+import { recordFinish } from "../undo";
 import { eventById, hubAlive } from "./events";
 
 // 给人看的本地时间：11/24 09:00。
@@ -16,7 +16,74 @@ function localTime(d: Date): string {
 
 export const THING_STATUSES = ["doing", "waiting_you", "waiting_others", "done", "dropped"] as const;
 
-export const MAX_LOG = 30;
+
+export const ITEM_STATUSES = ["doing", "waiting_others", "done", "dropped"] as const;
+
+// 一件事最多挂多少个子项。
+const MAX_ITEMS = 50;
+
+// 标准输入 JSON 里的子项：{"id": 子项号（改已有的）, "title": 标题（新加的；没给 id 时按标题对上已有的）, "status", "progress", "result"}。
+type ItemReport = { id?: number; title?: string; status?: ThingItem["status"]; progress?: string; result?: string };
+
+function itemReports(j: Record<string, unknown>): ItemReport[] {
+  const list = j.items !== undefined ? j.items : j.item !== undefined ? [j.item] : [];
+  if (!Array.isArray(list)) fail("items 要是数组：[{\"title\", \"status\", \"progress\", \"result\"}]");
+  return list.map((v) => {
+    if (typeof v !== "object" || v === null || Array.isArray(v)) fail("每个子项要是 {\"id\" 或 \"title\", \"status\", \"progress\", \"result\"}");
+    const o = v as Record<string, unknown>;
+    const r: ItemReport = {};
+    if (o.id !== undefined) {
+      if (typeof o.id !== "number" || !Number.isInteger(o.id) || o.id < 1) fail("子项的 id 是正整数");
+      r.id = o.id;
+    }
+    if (o.status !== undefined) {
+      if (!ITEM_STATUSES.includes(o.status as ThingItem["status"])) fail(`子项的 status 是 ${ITEM_STATUSES.join("|")} 之一（要你定的问题挂在整件事上）`);
+      r.status = o.status as ThingItem["status"];
+    }
+    for (const k of ["title", "progress", "result"] as const) {
+      if (o[k] === undefined) continue;
+      if (typeof o[k] !== "string") fail(`子项的 ${k} 要是字符串`);
+      const s = (o[k] as string).trim();
+      if (s) r[k] = k === "title" ? oneLine(s, 120) : s.slice(0, MAX_TEXT);
+    }
+    if (r.id === undefined && !r.title) fail("子项要有 id（改已有的）或 title（新加，或按标题对上已有的）");
+    plainOnly(r.title, "子项标题", { title: true });
+    plainOnly(r.progress, "子项进展");
+    plainOnly(r.result, "子项结果");
+    return r;
+  });
+}
+
+// 把子项的变化记到事情上：改已有的或新加，进展和结果也进事情的历史。返回动过的子项。
+function applyItems(x: Thing, reports: ItemReport[], at: string): ThingItem[] {
+  const touched: ThingItem[] = [];
+  for (const r of reports) {
+    const items = (x.items ??= []);
+    let it = r.id !== undefined ? items.find((y) => y.id === r.id) ?? oops(`事情 ${x.id} 没有子项 ${r.id}`) : items.find((y) => y.title === r.title);
+    if (!it) {
+      if (items.length >= MAX_ITEMS) oops(`事情 ${x.id} 的子项满 ${MAX_ITEMS} 个了：办完、不做了的不用再记，或者另记一件事`);
+      it = { id: items.reduce((m, y) => Math.max(m, y.id), 0) + 1, title: r.title!, status: "doing", updatedAt: at };
+      items.push(it);
+      x.log.push({ at, text: `加了子项「${it.title}」` });
+    } else if (r.id !== undefined && r.title) it.title = r.title;
+    if (r.status && r.status !== it.status) {
+      it.status = r.status;
+      if (r.status === "done" || r.status === "dropped") x.log.push({ at, text: `「${it.title}」${r.status === "done" ? "办完了" : "不做了"}` });
+    }
+    if (r.progress) {
+      it.progress = r.progress;
+      x.log.push({ at, text: `「${it.title}」${r.progress}` });
+    }
+    if (r.result) {
+      it.results = [...(it.results ?? []), r.result].slice(-20);
+      x.log.push({ at, text: `「${it.title}」结果：${r.result}` });
+    }
+    it.updatedAt = at;
+    touched.push(it);
+  }
+  x.log = x.log.slice(-MAX_LOG);
+  return touched;
+}
 
 export function thingStatus(text: string | null): Thing["status"] | null {
   if (text === null) return null;
@@ -38,10 +105,10 @@ export async function thing(args: string[]): Promise<void> {
     process.stdout.write(`${JSON.stringify(loadThings().things.filter((x) => all || (x.status !== "done" && x.status !== "dropped")), null, 2)}\n`);
     return;
   }
-  // chief thing find <键...>：还没做完的事情里，键对得上的（新消息归到哪件事用）。
+  // chief thing find <键或会话编号...>：还没做完的事情里，键或会话对得上的（新消息、会话的新进展归到哪件事用）。
   if (sub === "find") {
     const want = new Set(args);
-    const hits = loadThings().things.filter((x) => x.status !== "done" && x.status !== "dropped" && (x.keys ?? []).some((k) => want.has(k)));
+    const hits = loadThings().things.filter((x) => x.status !== "done" && x.status !== "dropped" && ((x.keys ?? []).some((k) => want.has(k)) || (x.session !== undefined && want.has(x.session))));
     process.stdout.write(`${JSON.stringify(hits)}\n`);
     return;
   }
@@ -84,16 +151,20 @@ export async function thing(args: string[]): Promise<void> {
   if (dueFlag !== null && dueFlag !== "none" && !/^\d{4}-\d{2}-\d{2}$/.test(dueFlag)) fail("--due 写成 YYYY-MM-DD，清掉写 none");
   const id = sub === "update" ? num(args.shift(), "事情号") : null;
   // 先读完标准输入，再拿锁：锁只在读改写那一下。
-  // 标准输入可以是一句进展，也可以是 JSON：{"progress": 做到哪了, "next": 下一步, "blocker": 卡在哪（空字符串 = 不卡了）, "result": 一条结果}。
+  // 标准输入可以是一句进展，也可以是 JSON：{"progress": 做到哪了, "next": 下一步, "blocker": 卡在哪（空字符串 = 不卡了）, "result": 一条结果,
+  //   "item" / "items": 子项（见 ItemReport）}。
   const raw = await stdinText();
   let report: { progress?: string; next?: string; blocker?: string; result?: string } = {};
+  let items: ItemReport[] = [];
   if (raw.startsWith("{")) {
+    let j: Record<string, unknown> = {};
     try {
-      const j = JSON.parse(raw) as Record<string, unknown>;
-      for (const k of ["progress", "next", "blocker", "result"] as const) if (typeof j[k] === "string") report[k] = (j[k] as string).trim().slice(0, MAX_TEXT);
+      j = JSON.parse(raw) as Record<string, unknown>;
     } catch {
-      fail("标准输入的 JSON 看不懂：{\"progress\", \"next\", \"blocker\", \"result\"}");
+      fail("标准输入的 JSON 看不懂：{\"progress\", \"next\", \"blocker\", \"result\", \"items\"}");
     }
+    for (const k of ["progress", "next", "blocker", "result"] as const) if (typeof j[k] === "string") report[k] = (j[k] as string).trim().slice(0, MAX_TEXT);
+    items = itemReports(j);
   } else if (raw) report = { progress: raw };
   plainOnly(titleText, "标题", { title: true });
   plainOnly(report.progress, "进展");
@@ -112,6 +183,7 @@ export async function thing(args: string[]): Promise<void> {
         ...(report.result ? { results: [report.result] } : {}), ...(dueFlag && dueFlag !== "none" ? { due: dueFlag } : {}),
         ...(keys.length > 0 ? { keys } : {}), ...(session ? { session } : {}),
       };
+      applyItems(x, items, at);
       t.things.push(x);
       return x.id;
     });
@@ -119,10 +191,10 @@ export async function thing(args: string[]): Promise<void> {
     return;
   }
   if (sub === "update" && id !== null) {
-    const dropped = updateThings((t) => {
+    const out = updateThings((t) => {
       const x = t.things.find((y) => y.id === id) ?? oops(`没有事情 ${id}`);
-      // 标成不做了：记下原来的状态，能撤回（chief undo）。
-      const was = status === "dropped" && x.status !== "dropped" ? x.status : null;
+      // 标成办完了、不做了：记下原来的状态，能撤回（chief undo）。
+      const was = (status === "dropped" || status === "done") && x.status !== "dropped" && x.status !== "done" ? x.status : null;
       if (status) x.status = status;
       if (status === "done" || status === "dropped") {
         delete x.snooze;
@@ -142,6 +214,10 @@ export async function thing(args: string[]): Promise<void> {
         x.progress = text;
         x.log = [...x.log, { at, text }].slice(-MAX_LOG);
       }
+      const moved = applyItems(x, items, at);
+      // 只报了子项的进展：卡片上那一行跟着换成它，不然一直显示旧的。
+      const said = moved.filter((y) => y.progress && y.updatedAt === at).at(-1);
+      if (!text && said) x.progress = `「${said.title}」${said.progress}`;
       if (report.next) x.next = report.next;
       else if (report.next === "") delete x.next;
       if (report.blocker !== undefined) {
@@ -157,9 +233,10 @@ export async function thing(args: string[]): Promise<void> {
       if (dueFlag === "none") delete x.due;
       else if (dueFlag) x.due = dueFlag;
       x.updatedAt = at;
-      return was === null ? null : { thing: { id: x.id, title: x.title }, was };
+      return { finished: was === null ? null : { thing: { id: x.id, title: x.title }, was, how: status as "done" | "dropped" }, items: moved.map((y) => ({ id: y.id, title: y.title, status: y.status })) };
     });
-    if (dropped) recordDrop(at, dropped.thing, dropped.was);
+    if (out.finished) recordFinish(at, out.finished.thing, out.finished.was, out.finished.how);
+    if (out.items.length > 0) process.stdout.write(`${JSON.stringify({ items: out.items })}\n`);
     return;
   }
   fail("chief thing add|update|list|find|snooze|wake");

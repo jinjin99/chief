@@ -49,7 +49,8 @@ export function shouldHold(e: Omit<ChiefEvent, "id">, ctx = { things: loadThings
   if (e.kind === "session.update") {
     if (!e.why.includes("update")) return false;
     const session = e.keys[0];
-    return session !== undefined && ctx.things.some((x) => active(x) && x.session === session);
+    // 会话挂着好几件事时不扣：这条记到哪件要主会话判断。
+    return session !== undefined && ctx.things.filter((x) => active(x) && x.session === session).length === 1;
   }
   if (e.source === "session" || e.source === "chief" || e.kind.startsWith("chief.")) return false;
   const scenario = scenarioOf(e);

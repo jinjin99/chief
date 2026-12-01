@@ -11,6 +11,8 @@ export type Item = {
   scenario: string
   // 工作会话的进展：这件事的卡片，还开着的问题，等着发的回复（发给谁）。
   thing?: { id: number; title: string; status: string; progress: string; next: string; blocker: string; asks: string[]; replies: string[] } | null
+  // 这个会话挂着几件没办完的事（不止一件时 thing 是 null）。
+  many?: number
 }
 
 export type Verdict = {
