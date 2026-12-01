@@ -58,7 +58,7 @@ export interface GabrielClientLike {
   readonly users?: { resolve(ids: string[]): Promise<Array<{ id: string; name?: string; displayName?: string; handle?: string; isBot?: boolean } | null>> };
   reactions: { add(opts: { channel: string; ts: string; emoji: string }): Promise<void> };
   // 传图（回复附图用）：传完分享到 channel（有 threadTs 就进那个 thread）。老的假客户端没有。
-  // uploadMany：几张图和正文合成一条消息（gabriel-slack 新加的 files.uploadMany，见 sendTogether）；旧版没有，就先发正文、再一张图一条。
+  // uploadMany：几张图和正文合成一条消息（gabriel-slack 0.10.0 起有的 files.uploadMany，见 sendTogether）；没有（旧版、测试里的假客户端），就先发正文、再一张图一条。
   readonly files?: {
     upload(opts: { filename: string; content: Uint8Array; mimeType?: string; channel?: string; threadTs?: string }): Promise<unknown>;
     uploadMany?(opts: {

@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import type { GabrielClient } from "gabriel-slack";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { GabrielClientLike } from "../src/slack/plugin";
 import type { Reply } from "../src/shared/types";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -89,6 +91,10 @@ function images(...names: string[]) {
 }
 
 describe("Slack 插件：图和正文合成一条", () => {
+  it("装的 gabriel-slack 带 files.uploadMany，合得上插件要的样子（建客户端那处 as unknown 不核对，这里编译时核对）", () => {
+    expectTypeOf<GabrielClient["files"]["uploadMany"]>().toExtend<NonNullable<NonNullable<GabrielClientLike["files"]>["uploadMany"]>>();
+  });
+
   it("有 uploadMany：一次发出去，图跟着正文落在同一个地方；不再单独发正文、单独发图", async () => {
     const { client, calls } = fakeClient({ many: async (o) => ({ files: o.files.map((f) => ({ id: `F-${f.filename}` })), ts: "77.0" }) });
     const { plugin } = await started(client);
