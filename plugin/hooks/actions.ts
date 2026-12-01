@@ -129,6 +129,11 @@ export async function toggle($: Engine, key: string) {
   await update($, open, list => (list.includes(key) ? list.filter(k => k !== key) : [...list, key]))
 }
 
+// 选中一个（同一组里只能选一个）：去掉别的「prefix…」，换成 key。
+export async function select($: Engine, prefix: string, key: string) {
+  await update($, open, list => [...list.filter(k => !k.startsWith(prefix)), key])
+}
+
 export async function skipOld($: Engine, upto: number) {
   if (await act($, t().act.skipOld, ['mark', '--upto', String(upto), 'ignored'])) await act($, t().act.cursor, ['cursor', String(upto)])
 }

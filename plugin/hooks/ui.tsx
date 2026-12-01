@@ -95,9 +95,10 @@ export function replyGist(r: ReplyRow): string {
 }
 
 // 一段话的要点：去掉表格和 Markdown 符号，取第一句。
-// 进展给人看的样子：本机文件的路径只留文件名（chief 的稿子、草稿这种路径对你没用）；links 为 false 时 Markdown 链接只留文字（一行显示的地方）。
+// 进展给人看的样子：去掉照抄进来的汇报开头（「chief 进展 55」：），本机文件的路径只留文件名（chief 的稿子、草稿这种路径对你没用）；
+// links 为 false 时 Markdown 链接只留文字（一行显示的地方）。
 export function tidy(text: string, links = false): string {
-  const out = text.replace(/(?<![\w/.:~-])(?:~|\/(?:Users|home|private|tmp|var))\/[^\s，。、；：）)」』"'`]+/g, p => p.split('/').filter(Boolean).pop() ?? p)
+  const out = text.replace(/^[「"]?chief\s*(?:进展|完成|要你定|回复)\s*#?\s*\d*[」"]?\s*[：:]?\s*/i, '').replace(/(?<![\w/.:~-])(?:~|\/(?:Users|home|private|tmp|var))\/[^\s，。、；：）)」』"'`]+/g, p => p.split('/').filter(Boolean).pop() ?? p)
   return links ? out : out.replace(/\[([^\]\n]+)\]\((?:https?:\/\/[^\s)]+)\)/g, '$1')
 }
 

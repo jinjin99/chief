@@ -3,7 +3,7 @@ import { MAX_TEXT, SESSION, fail, flag, num, oneLine, oops, plainOnly, stdinText
 import { KEY } from "../keys";
 import { msg } from "../messages";
 import { serviceState } from "../launchd";
-import { MAX_LOG, loadDispatch, loadReplies, loadThings, paths, readEvents, updateJson, type Ask, type Thing, type ThingItem, type ThingsFile } from "../store";
+import { MAX_LOG, loadDispatch, loadReplies, loadThings, paths, readEvents, updateJson, updateReplies, type Ask, type Thing, type ThingItem, type ThingsFile } from "../store";
 import { parseUntil } from "../snooze";
 import { recordFinish } from "../undo";
 import { eventById, hubAlive } from "./events";
@@ -44,7 +44,7 @@ function itemReports(j: Record<string, unknown>): ItemReport[] {
       if (o[k] === undefined) continue;
       if (typeof o[k] !== "string") fail(`子项的 ${k} 要是字符串`);
       const s = (o[k] as string).trim();
-      if (s) r[k] = k === "title" ? oneLine(s, 120) : s.slice(0, MAX_TEXT);
+      if (s) r[k] = k === "title" ? oneLine(s, 120) : stripReportHead(s).slice(0, MAX_TEXT);
     }
     if (r.id === undefined && !r.title) fail("子项要有 id（改已有的）或 title（新加，或按标题对上已有的）");
     plainOnly(r.title, "子项标题", { title: true });
@@ -98,8 +98,62 @@ export function updateThings<T>(fn: (t: ThingsFile) => T): T {
   return updateJson<ThingsFile, T>(paths().things, { ...EMPTY_THINGS, things: [], asks: [] }, fn);
 }
 
+// 工作会话的汇报原样抄进来时带着的开头（「chief 进展 #12」：…），记的时候去掉。
+const REPORT_HEAD = /^[「"]?chief\s*(?:进展|完成|要你定|回复)\s*#?\s*\d*[」"]?\s*[：:]?\s*/i;
+
+export function stripReportHead(text: string): string {
+  return text.replace(REPORT_HEAD, "");
+}
+
+// chief thing merge <事情> --into <事情>：前一件并进后一件，成为它的一个子项（状态、进展、结果带过去，它自己的子项也挪过去）；
+// 问题、回复、键、事件、历史都挪到后一件上。前一件标成办完了，结果写并进了哪件。
+function merge(from: number, into: number): { into: number; item: number } {
+  const at = new Date().toISOString();
+  const out = updateThings((t) => {
+    const x = t.things.find((y) => y.id === from) ?? oops(`没有事情 ${from}`);
+    const y = t.things.find((z) => z.id === into) ?? oops(`没有事情 ${into}`);
+    if (x.id === y.id) oops("不能并进自己");
+    if (x.status === "done" || x.status === "dropped") oops(`事情 ${from} 已经${x.status === "done" ? "办完了" : "不做了"}，不用并`);
+    if (y.status === "done" || y.status === "dropped") oops(`事情 ${into} 已经${y.status === "done" ? "办完了" : "不做了"}，并不进去`);
+    const items = (y.items ??= []);
+    if (items.length + 1 + (x.items ?? []).length > MAX_ITEMS) oops(`事情 ${into} 的子项会超过 ${MAX_ITEMS} 个`);
+    let next = items.reduce((m, z) => Math.max(m, z.id), 0) + 1;
+    const item: ThingItem = {
+      id: next++, title: x.title, status: x.status === "waiting_others" ? "waiting_others" : "doing", updatedAt: x.updatedAt,
+      ...(x.progress ? { progress: x.progress } : {}), ...(x.results?.length ? { results: x.results } : {}),
+    };
+    items.push(item);
+    for (const z of x.items ?? []) items.push({ ...z, id: next++ });
+    for (const a of t.asks) if (a.thing === x.id) a.thing = y.id;
+    y.keys = [...new Set([...(y.keys ?? []), ...(x.keys ?? [])])];
+    if (y.keys.length === 0) delete y.keys;
+    y.events = [...new Set([...y.events, ...x.events])];
+    if (!y.due && x.due) y.due = x.due;
+    if (t.asks.some((a) => a.thing === y.id && a.status === "open")) y.status = "waiting_you";
+    y.log = [...y.log, ...x.log.map((l) => ({ at: l.at, text: `「${x.title}」${l.text}` })), { at, text: `并进了「${x.title}」` }]
+      .sort((a, b) => a.at.localeCompare(b.at)).slice(-MAX_LOG);
+    y.updatedAt = at;
+    x.status = "done";
+    delete x.snooze;
+    x.results = [...(x.results ?? []), `并进了「${y.title}」`].slice(-20);
+    x.log = [...x.log, { at, text: `并进了「${y.title}」` }].slice(-MAX_LOG);
+    x.updatedAt = at;
+    return { into: y.id, item: item.id };
+  });
+  updateReplies((r) => {
+    for (const x of r.items) if (x.thing === from) x.thing = into;
+  });
+  return out;
+}
+
 export async function thing(args: string[]): Promise<void> {
   const sub = args.shift();
+  if (sub === "merge") {
+    const from = num(args.shift(), "事情号");
+    const into = num(flag(args, "--into") ?? fail("chief thing merge <事情> --into <事情>"), "--into ");
+    process.stdout.write(`${JSON.stringify(merge(from, into))}\n`);
+    return;
+  }
   if (sub === "list") {
     const all = args.includes("--all");
     process.stdout.write(`${JSON.stringify(loadThings().things.filter((x) => all || (x.status !== "done" && x.status !== "dropped")), null, 2)}\n`);
@@ -166,6 +220,7 @@ export async function thing(args: string[]): Promise<void> {
     for (const k of ["progress", "next", "blocker", "result"] as const) if (typeof j[k] === "string") report[k] = (j[k] as string).trim().slice(0, MAX_TEXT);
     items = itemReports(j);
   } else if (raw) report = { progress: raw };
+  if (report.progress) report.progress = stripReportHead(report.progress);
   plainOnly(titleText, "标题", { title: true });
   plainOnly(report.progress, "进展");
   plainOnly(report.next, "下一步");
@@ -239,7 +294,7 @@ export async function thing(args: string[]): Promise<void> {
     if (out.items.length > 0) process.stdout.write(`${JSON.stringify({ items: out.items })}\n`);
     return;
   }
-  fail("chief thing add|update|list|find|snooze|wake");
+  fail("chief thing add|update|list|find|snooze|wake|merge");
 }
 
 // 问题里列了好几问（「1. … 2. …」）：一个问题只问一件事，面板上每件各有自己的按钮。

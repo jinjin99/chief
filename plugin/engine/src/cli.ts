@@ -20,10 +20,11 @@
 //   chief route get|set|list|drop      对应表：事件的键 → 会话
 //   chief mark <事件号...> ignored|noted|forwarded|opened|asked [--session S --title T --thing T]（标准输入给理由）；--upto N ignored 跳过旧的
 //   chief board                        一份汇总（JSON）
-//   chief thing add|update|list|find   事情清单：标准输入给一句进展，或 JSON {progress, next, blocker, result}；--due YYYY-MM-DD 截止日；
-//                                      --key 记这件事的键，--import 标成导入的；find 按键找事情
+//   chief thing add|update|list|find   事情清单：标准输入给一句进展，或 JSON {progress, next, blocker, result, items}；--due YYYY-MM-DD 截止日；
+//                                      --key 记这件事的键，--import 标成导入的；find 按键或会话编号找事情
+//   chief thing merge <T> --into <T>   前一件并进后一件、成为它的子项，问题、回复、键、历史都挪过去
 //   chief thing snooze <T> --until <时间> | wake <T>   稍后再说：到点引擎叫醒它、交给主会话；时间写 2h、1d、tomorrow 09:00、明天9点、下周一、ISO
-//   chief undo [--list] [号]           撤回最近做的：不做了、只记下 / 忽略、跳过积下的（撤回的消息重新交给主会话）
+//   chief undo [--list] [号]           撤回最近做的：不做了、办完了、只记下 / 忽略、跳过积下的（撤回的消息重新交给主会话）
 //   chief usage  读一遍本机会话记录、重算主会话用掉的额度（引擎每 10 分钟自己算），打印结果（JSON）
 //   chief search <字> [--limit N] [--kind thing|ask|reply|event|decision]  在现在的数据和归档里找以前的事，一行一条 JSON
 //   chief test [--from 名字] [--where 位置] [--why dm|mention|thread]  造一条测试消息（标准输入给内容），回复不会真的发出去

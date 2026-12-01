@@ -189,27 +189,31 @@ test('面板：主会话状态、要你定、待发出；按钮各做各的', as
   await ui.press({ key: 'sd7' })
   expect(runs.at(-1)?.argv.slice(1).join(' ')).toBe('reply confirm 7')
 
-  // 进度：每件事一行，状态标签在前；要你留意的（今天截止、卡住）带颜色、直接有按钮；点开看下一步。
+  // 进度：三栏。左边每件事一行，状态标签在前；中间是选中那件（没选过就是排最前的）做到哪；右边是它的成果。
   await ui.press({ key: 'tab-things' })
   expect(await ui.find({ type: 'Text', text: /最要紧/ })).toBeFalsy()
   await want(ui, { type: 'Text', text: /^1 件在做 · 1 件要你留意 · 最近 7 天办完 1 件$/ })
   await want(ui, { type: 'Text', text: /卡在：等后端接口/ })
-  expect(await ui.find({ type: 'Text', text: /等你定了就提测/ })).toBeFalsy()
   await want(ui, { type: 'Text', text: /1\/2 项办完/ })
+  await want(ui, { type: 'Text', text: /等你定了就提测/ })
   await ui.press({ key: 'tg1' })
   await want(ui, { type: 'Text', text: /等你定了就提测/ })
-  // 子项：没办完的一行一个，路径只留文件名；办完的收着，点开看结果。历史进展新的在上。
+  // 子项：没办完的一行一个，路径只留文件名；办完的收着。历史进展新的在上。
   await want(ui, { type: 'Text', text: /等后端发版，稿子在 9-1\.md/ })
   await ui.press({ key: 'itc-t1' })
+  // 成果：整件事的、每个子项的都在右栏。
+  await want(ui, { type: 'Text', text: /^成果$/ })
+  await want(ui, { text: /PR #12/ })
   await want(ui, { text: /PR #13/ })
   await want(ui, { type: 'Text', text: /历史进展/ })
   await want(ui, { type: 'Text', text: /开了会话/ })
   // 你在子会话里推进的，面板也看得到；跳过权限模式的会话会提醒。
   await want(ui, { text: /接口联调完了，在等后端发版/ })
   await want(ui, { type: 'Text', text: /权限模式不一样/ })
-  // 常用的两个在外面，问进展、稍后再说、批注、不做了在 ⋯ 里。
+  // 常用的两个在外面，问进展、稍后再说、批注、不做了在 ⋯ 里；⋯ 点开了也还叫 ⋯，不变成「收起」。
   expect(await ui.find({ key: 'an-t1' })).toBeFalsy()
   await ui.press({ key: 'mo1' })
+  expect(await ui.find({ type: 'Button', text: '收起' })).toBeFalsy()
   // 进度页：卡片上批一句，先攒着不发，攒好了一起发给主会话。
   const before = prompts.length
   await ui.press({ key: 'an-t1' })

@@ -60,6 +60,7 @@ description: chief 消息中心，用户的私人助理主会话。在 Claude Ap
 - **凡是要用户拍板的，一律 `chief ask add` 登记**，不管从哪知道的。只写在汇报或回复正文里不算，用户会漏掉。
 - **一件事分几块交付（一张单、一个 PR 栈、一份文档、给某人的一个答复），每块记成子项**，各自的状态、进展、结果分开记，不要都塞进那一行进展里互相覆盖：`chief thing update T` 标准输入带 `"item": {"title": "…", "status": "doing|waiting_others|done|dropped", "progress": "…", "result": "…"}`（改已有的写 `"id"`，几块一起写 `"items": [...]`）。面板卡片上显示「几项办完」，点开看每块做到哪、出了什么结果。要你定的问题照旧挂在整件事上。
   - 同一个会话里冒出来、和这件事不是一个目标的新需求，不挂子项，另记一件事（`chief thing add --session <同一个会话>`），之后给那个会话发消息时带上新的事情号。
+  - 已经分开记了、其实是同一个目标的两件（同一个会话、同一个项目下的几个小单）：`chief thing merge <小的> --into <大的>`，小的变成大的一个子项，问题、回复、历史都挪过去。
 - **进展、子项、结果用用户的界面语言写**（`chief config` 里的 locale），工作会话报上来的别的语言照意思改写；不写本机文件路径（稿子路径之类）、不贴大段链接，链接用「[几个字](链接)」。
 - **先想清楚值不值得问。** 用户的注意力是最贵的。下面几样都满足的，不问，让会话直接做，做完在进展里记一笔（`chief thing update T`，result 写「顺手改了 xx」）：
   - 你的建议很确定，用户多半会说「照办」；
@@ -217,7 +218,7 @@ description: chief 消息中心，用户的私人助理主会话。在 Claude Ap
 
 | 收到 | 你做 |
 |---|---|
-| 「chief 进展 #T」 | `chief thing update T [--due YYYY-MM-DD]`，标准输入 `{"progress": "…", "next": "…", "blocker": "…（无就写空字符串）", "result": "…", "items": [{"title": "…", "status": "…", "progress": "…", "result": "…"}]}`（没有的字段不写；报了「子项」的写进 items，按标题对上已有的）。新出现阻碍、或离截止不到 2 天还没做完的，跟用户说一句；其余不说。 |
+| 「chief 进展 #T」 | `chief thing update T [--due YYYY-MM-DD]`，标准输入 `{"progress": "…", "next": "…", "blocker": "…（无就写空字符串）", "result": "…", "items": [{"title": "…", "status": "…", "progress": "…", "result": "…"}]}`（没有的字段不写；报了「子项」的写进 items，按标题对上已有的）。新出现阻碍、或离截止不到 2 天还没做完的，跟用户说一句；其余不说。进展里说的就是做完了（用户说合的已经合进去、最后一条回复发了、交给别人接着做了），也没有开着的问题和待发出：照「chief 完成」办，标办完（用户能在面板上撤回）。 |
 | 「chief 要你定 #T」 | 先按上面「值不值得问」过一遍：够不上的，`send_message` 回会话「照你的建议做，做完在进展里说一声」，不登记。要问的：`chief ask add --thing T`，标准输入 `{"question": "…", "suggest": "…"}`；里面有几件要定的就拆成几次。说一句「有件事要你定：…，看面板」，推送。 |
 | 「chief 完成 #T：…」 | `chief thing update T --status done`，说一句结果。 |
 | 「chief 回复 #N」 | Read `reply.md` 照它办：`chief reply add`（稿子一般只给路径，能不打开就不打开），会直接发出去的、太长的才打开把关，再按 `policy` 决定 `queue` 还是放着等用户。 |

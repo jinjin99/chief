@@ -1,9 +1,10 @@
-// 「进度」页：每件事一行，状态标签、最近的进展，点开看下一步、卡在哪、结果；搜以前的事；稍后再说的、办完的；
+// 「进度」页：三栏，左边每件事一行（状态、几项办完、最近的进展），中间选中那件的进展、子项、历史和操作，右边它的成果；
+// 下面是搜以前的事、稍后再说的、办完的；
 // 最近 7 天它做了什么（判断、发出的回复、能撤回的），判断错了在这里说（timeline.tsx）。只看，要你动手的在「要你」页。
 import type { EngineInterface as Engine, RenderChildren } from 'claude-code'
 
 import type { SearchHit, Snapshot, ThingItemRow, ThingRow } from '../../types'
-import { clearSearch, finish, openSession, search, setTab, snooze, tell, toggle, wake } from '../actions'
+import { clearSearch, finish, openSession, search, select, setTab, snooze, tell, toggle, wake } from '../actions'
 import { timeline } from './timeline'
 import { t as dict } from '../i18n'
 import { ago, annotateBox, annotateButton, awake, daysLeft, gist, live, md, short, snoozed, startOfToday, tidy, wakeLabel, type Els } from '../ui'
@@ -39,7 +40,11 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
   }
   const staleDays = (t: ThingRow) => Math.floor((Date.now() - Date.parse(touched(t))) / 86_400_000)
   // 会话里最新说的话（它说话的时间比 chief 记的进展新时才算「最新」；收到消息不算说话）。
+  // 一个会话挂着好几件事时不用它：说的是哪件看不出来，几张卡会显示同一句。
+  const perSession = new Map<string, number>()
+  for (const t of active) if (t.session) perSession.set(t.session, (perSession.get(t.session) ?? 0) + 1)
   const live_ = (t: ThingRow) => {
+    if (t.session && (perSession.get(t.session) ?? 0) > 1) return null
     const a = act(t)
     const said = a?.saidAt ?? a?.at
     return a && a.last && said && said > t.updatedAt ? { ...a, at: said } : null
@@ -92,24 +97,8 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
         <Text weight="semibold" dimColor={x.status === 'dropped'}>{x.title}</Text>
         {x.progress && !closedItem(x) ? <Text dimColor>{T.gap}{tidy(x.progress)}<Text>{T.gap}{ago(x.updatedAt)}</Text></Text> : null}
       </Text>
-      {(x.results ?? []).map((r, i) => <Box key={`ir${t.id}-${x.id}-${i}`} paddingLeft="md">{md(ui, tidy(r, true), true)}</Box>)}
     </Box>
   )
-  const itemsBlock = (t: ThingRow) => {
-    const items = t.items ?? []
-    const open = items.filter(x => !closedItem(x))
-    const closed = items.filter(closedItem)
-    const foldKey = `itc-t${t.id}`
-    return (
-      <Box flexDirection="column" gap="xs">
-        {open.map(x => itemRow(t, x))}
-        {closed.length > 0 && (open.length === 0 || opened.includes(foldKey)
-          ? closed.map(x => itemRow(t, x))
-          : <Box flexDirection="row"><Button key={foldKey} plain onPress={() => toggle($, foldKey)}>{`▸ ${w.itemsClosed(closed.length)}`}</Button></Box>)}
-      </Box>
-    )
-  }
-
   // 历史进展：新的在上，先显示 LOG_SHOWN 条。
   const historyBlock = (t: ThingRow) => {
     const all = [...t.log].reverse()
@@ -135,65 +124,124 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
     </Box>
   )
 
-  // 一件事一行：状态标签、标题、截止；下面一行最近的进展。点开看下一步、卡在哪、结果，和操作（常用的两个在外面，其余在 ⋯ 里）。
-  const row = (t: ThingRow) => {
-    const key = `t${t.id}`
-    const isOpen = opened.includes(key)
-    const more = opened.includes(`more-t${t.id}`)
+  // ── 三栏：左边每件事一行（点了选中），中间选中那件的进展、子项、历史和操作，右边它的成果。面板窄时自动排成上下。 ──
+  // 选中的记在 opened 里（sel-t<号>），没选过或选中的已经不在了，就选排在最前的那件。
+  const picked = opened.filter(k => k.startsWith('sel-t')).map(k => Number(k.slice(5))).at(-1)
+  const sel = sorted.find(t => t.id === picked) ?? sorted[0]
+
+  const doneCount = (t: ThingRow) => {
+    const items = (t.items ?? []).filter(x => x.status !== 'dropped')
+    return items.length === 0 ? '' : w.itemsDone(items.filter(x => x.status === 'done').length, items.length)
+  }
+
+  // 左栏一行：状态、标题、几项办完；下面一行最近的进展（会话在等你点、卡住的写这个）。
+  const listRow = (t: ThingRow) => {
     const c = chip(t)
-    const fresh = live_(t)
+    const on = sel?.id === t.id
     const l = latest(t)
-    const block = (label: string, body: RenderChildren) => (
-      <Box flexDirection="column" gap="xs">
-        <Text size="caption" weight="semibold" dimColor>{label}</Text>
-        {body}
-      </Box>
-    )
+    const line = act(t)?.waiting ? `${w.asksYou}${act(t)!.waiting}` : t.blocker ? w.blockedOn(t.blocker) : l.text
     return (
-      <Box key={key} flexDirection="column" borderStyle="round" borderColor={c.hot ? c.color : 'inactive'} paddingX="md" paddingY="sm" gap="xs" marginTop="sm">
-        <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
-          <Box flexShrink={1}>
-            <Button key={`tg${t.id}`} plain onPress={() => toggle($, key)}>
-              <Text size="caption" color={c.color} dimColor={c.color === undefined}>{c.label}{T.gap}</Text><Text weight="semibold">{short(t.title, 60)}</Text>
-              {(t.items ?? []).length > 0 && <Text size="caption" dimColor>{T.gap}{w.itemsDone((t.items ?? []).filter(x => x.status === 'done').length, (t.items ?? []).filter(x => x.status !== 'dropped').length)}</Text>}
-            </Button>
-          </Box>
-          {t.due ? <Text size="caption" dimColor>{w.dueOn(t.due)}</Text> : null}
-        </Box>
-        {act(t)?.waiting
-          ? <Text size="footnote" color="error" wrap="wrap"><Text dimColor>{w.asksYou}</Text>{act(t)!.waiting}</Text>
-          : t.blocker
-            ? <Text size="footnote" color="error" wrap="wrap">{w.blockedOn(t.blocker)}</Text>
-            : <Text size="footnote" wrap="truncate-end">{l.text}<Text dimColor>{T.gap}{l.when}{l.fromSession ? w.fromSession : ''}</Text></Text>}
-        {c.rank === 6 && <Box flexDirection="row"><Button key={`ti${t.id}`} plain onPress={() => setTab($, 'now')}>{w.toInbox(asksOf(t))}</Button></Box>}
-        {isOpen && (
-          <Box flexDirection="column" gap="md" marginTop="xs">
-            {/* 会话自己说的比主会话记的新：会话的话更准，放前面；主会话记的标明是它记的、可能过时。 */}
-            {fresh && block(w.sessionSaid(ago(fresh.at)), md(ui, tidy(fresh.last, true)))}
-            {block(w.next, <Text size="footnote" wrap="wrap">{t.next ?? w.unclear}</Text>)}
-            {t.progress && block(fresh ? w.hubNoted(ago(t.updatedAt)) : w.nowLabel, md(ui, tidy(t.progress, true), fresh !== null))}
-            {(t.items ?? []).length > 0 && block(w.items, itemsBlock(t))}
-            {(t.results ?? []).length > 0 && block(w.results, <Box flexDirection="column">{(t.results ?? []).map((r, i) => <Box key={`rs${t.id}-${i}`}>{md(ui, tidy(r, true))}</Box>)}</Box>)}
-            {t.log.length > 0 && block(w.history, historyBlock(t))}
-            {bypass(t) && <Text size="caption" color="warning" wrap="wrap">{w.bypass}</Text>}
-          </Box>
-        )}
-        {(isOpen || c.hot) && (
-          <Box flexDirection="row" gap="sm" flexWrap="wrap" alignItems="center">
-            {t.session && <Button key={`ot${t.id}`} variant="primary" onPress={() => goSession(t)}>{act(t)?.waiting ? w.answer : w.goSession}</Button>}
-            <Button key={`dn${t.id}`} onPress={() => finish($, t, 'done')}>{w.done}</Button>
-            <Button key={`mo${t.id}`} plain onPress={() => toggle($, `more-t${t.id}`)}>{more ? T.less : T.more}</Button>
-            {more && t.session && <Button key={`aask${t.id}`} onPress={() => tell($, `chief：转告事情 #${t.id}：现在进展怎么样？还差什么，能不能按时完成？`, w.askProgress)}>{w.askProgress}</Button>}
-            {more && <Button key={`sl${t.id}`} onPress={() => toggle($, `sn-${t.id}`)}>{w.laterButton}</Button>}
-            {more && annotateButton($, ui, `t${t.id}`, opened)}
-            {more && <Button key={`dr${t.id}`} onPress={() => finish($, t, 'dropped')}>{w.drop}</Button>}
-          </Box>
-        )}
-        {opened.includes(`sn-${t.id}`) && laterChoices(t)}
-        {annotateBox($, ui, `t${t.id}`, `【事情 #${t.id} ${t.title}】`, opened)}
+      <Box key={`t${t.id}`} flexDirection="column" borderStyle="round" borderColor={on ? 'claude' : c.hot ? c.color : 'inactive'} paddingX="sm" paddingY="xs" marginTop="xs">
+        <Button key={`tg${t.id}`} plain onPress={() => select($, 'sel-t', `sel-t${t.id}`)}>
+          <Text size="caption" color={c.color} dimColor={c.color === undefined}>{c.label}{T.gap}</Text><Text weight="semibold">{short(t.title, 48)}</Text>
+          {doneCount(t) && <Text size="caption" dimColor>{T.gap}{doneCount(t)}</Text>}
+        </Button>
+        <Text size="footnote" dimColor={!(act(t)?.waiting || t.blocker)} color={act(t)?.waiting || t.blocker ? 'error' : undefined} wrap="truncate-end">{line}</Text>
       </Box>
     )
   }
+
+  const block = (label: string, body: RenderChildren) => (
+    <Box flexDirection="column" gap="xs">
+      <Text size="caption" weight="semibold" dimColor>{label}</Text>
+      {body}
+    </Box>
+  )
+
+  // 中栏：选中那件做到哪了。操作只留三个：去会话、办完了、⋯（问进展、稍后再说、批注、不做了在 ⋯ 里）。
+  const detail = (t: ThingRow) => {
+    const c = chip(t)
+    const more = opened.includes(`more-t${t.id}`)
+    const fresh = live_(t)
+    const open = (t.items ?? []).filter(x => !closedItem(x))
+    const closed = (t.items ?? []).filter(closedItem)
+    const foldKey = `itc-t${t.id}`
+    return (
+      <Box flexDirection="column" gap="md">
+        <Box flexDirection="column" gap="xs">
+          <Text weight="semibold" wrap="wrap">{t.title}</Text>
+          <Text size="caption" wrap="wrap">
+            <Text color={c.color} dimColor={c.color === undefined}>{c.label}</Text>
+            {t.due ? <Text dimColor>{T.gap}{w.dueOn(t.due)}</Text> : null}
+            {doneCount(t) ? <Text dimColor>{T.gap}{doneCount(t)}</Text> : null}
+            {t.session ? <Text dimColor>{T.gap}{ago(touched(t))}</Text> : null}
+          </Text>
+          {act(t)?.waiting && <Text size="footnote" color="error" wrap="wrap"><Text dimColor>{w.asksYou}</Text>{act(t)!.waiting}</Text>}
+          {t.blocker && <Text size="footnote" color="error" wrap="wrap">{w.blockedOn(t.blocker)}</Text>}
+          {asksOf(t) > 0 && <Box flexDirection="row"><Button key={`ti${t.id}`} plain onPress={() => setTab($, 'now')}>{w.toInbox(asksOf(t))}</Button></Box>}
+          <Box flexDirection="row" gap="sm" flexWrap="wrap" alignItems="center">
+            {t.session && <Button key={`ot${t.id}`} variant="primary" onPress={() => goSession(t)}>{act(t)?.waiting ? w.answer : w.goSession}</Button>}
+            <Button key={`dn${t.id}`} onPress={() => finish($, t, 'done')}>{w.done}</Button>
+            <Button key={`mo${t.id}`} plain onPress={() => toggle($, `more-t${t.id}`)}>{T.more}</Button>
+          </Box>
+          {more && (
+            <Box flexDirection="row" gap="sm" flexWrap="wrap" alignItems="center">
+              {t.session && <Button key={`aask${t.id}`} onPress={() => tell($, `chief：转告事情 #${t.id}：现在进展怎么样？还差什么，能不能按时完成？`, w.askProgress)}>{w.askProgress}</Button>}
+              <Button key={`sl${t.id}`} onPress={() => toggle($, `sn-${t.id}`)}>{w.laterButton}</Button>
+              {annotateButton($, ui, `t${t.id}`, opened)}
+              <Button key={`dr${t.id}`} onPress={() => finish($, t, 'dropped')}>{w.drop}</Button>
+            </Box>
+          )}
+          {opened.includes(`sn-${t.id}`) && laterChoices(t)}
+          {annotateBox($, ui, `t${t.id}`, `【事情 #${t.id} ${t.title}】`, opened)}
+          {bypass(t) && <Text size="caption" color="warning" wrap="wrap">{w.bypass}</Text>}
+        </Box>
+        {/* 会话自己说的比主会话记的新：会话的话更准，放前面；主会话记的标明是它记的、可能过时。 */}
+        {fresh && block(w.sessionSaid(ago(fresh.at)), md(ui, tidy(fresh.last, true)))}
+        {t.progress && block(fresh ? w.hubNoted(ago(t.updatedAt)) : w.nowLabel, md(ui, tidy(t.progress, true), fresh !== null))}
+        {block(w.next, <Text size="footnote" wrap="wrap">{t.next ? tidy(t.next) : w.unclear}</Text>)}
+        {(t.items ?? []).length > 0 && block(w.items, (
+          <Box flexDirection="column" gap="xs">
+            {open.map(x => itemRow(t, x))}
+            {closed.length > 0 && (open.length === 0 || opened.includes(foldKey)
+              ? closed.map(x => itemRow(t, x))
+              : <Box flexDirection="row"><Button key={foldKey} plain onPress={() => toggle($, foldKey)}>{`▸ ${w.itemsClosed(closed.length)}`}</Button></Box>)}
+          </Box>
+        ))}
+        {t.log.length > 0 && block(w.history, historyBlock(t))}
+      </Box>
+    )
+  }
+
+  // 右栏：成果。整件事的在前，再按子项分组（办完的子项的成果也在这）。
+  const outcomes = (t: ThingRow) => {
+    const own = t.results ?? []
+    const byItem = (t.items ?? []).filter(x => (x.results ?? []).length > 0)
+    if (own.length === 0 && byItem.length === 0) return <Text size="footnote" dimColor wrap="wrap">{w.noOutcomes}</Text>
+    return (
+      <Box flexDirection="column" gap="sm">
+        {own.length > 0 && (
+          <Box flexDirection="column">
+            {byItem.length > 0 && <Text size="footnote" weight="semibold">{w.thingOutcomes}</Text>}
+            {own.map((r, i) => <Box key={`rs${t.id}-${i}`}>{md(ui, tidy(r, true))}</Box>)}
+          </Box>
+        )}
+        {byItem.map(x => (
+          <Box key={`ro${t.id}-${x.id}`} flexDirection="column">
+            <Text size="footnote" weight="semibold" wrap="wrap"><Text color={x.status === 'done' ? 'success' : undefined}>{x.status === 'done' ? '✓ ' : ''}</Text>{x.title}</Text>
+            {(x.results ?? []).map((r, i) => <Box key={`ror${t.id}-${x.id}-${i}`}>{md(ui, tidy(r, true))}</Box>)}
+          </Box>
+        ))}
+      </Box>
+    )
+  }
+
+  const column = (key: string, grow: number, title: RenderChildren, body: RenderChildren) => (
+    <Box key={key} flexDirection="column" flexGrow={grow} flexShrink={1} width={0} minWidth={32} gap="xs">
+      {title}
+      {body}
+    </Box>
+  )
 
   // 搜出来的：是什么、哪天、对上的那段；有链接给链接，有会话能跳过去。
   const hitRow = (hit: SearchHit, i: number) => (
@@ -249,9 +297,19 @@ export function thingsTab($: Engine, ui: Els, s: Snapshot, opened: string[], fou
       )}
 
       {active.length === 0 && <Box marginTop="sm"><Text dimColor>{w.none}</Text></Box>}
-      {hot.map(row)}
-      {rest.length > 0 && hot.length > 0 && section(w.moving, rest.length)}
-      {rest.map(row)}
+      {sel && (
+        <Box flexDirection="row" flexWrap="wrap" gap="lg" alignItems="flex-start" marginTop="sm">
+          {column('col-list', 3, null, (
+            <Box flexDirection="column">
+              {hot.map(listRow)}
+              {rest.length > 0 && hot.length > 0 && section(w.moving, rest.length)}
+              {rest.map(listRow)}
+            </Box>
+          ))}
+          {column('col-detail', 4, null, <Box borderStyle="round" borderColor="claude" paddingX="md" paddingY="sm" marginTop="xs">{detail(sel)}</Box>)}
+          {column('col-outcomes', 3, <Box marginTop="xs"><Text size="footnote" weight="semibold">{w.outcomes}</Text></Box>, outcomes(sel))}
+        </Box>
+      )}
 
       {done.length > 0 && (
         <Box flexDirection="column">

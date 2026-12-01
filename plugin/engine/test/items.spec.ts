@@ -1,6 +1,6 @@
 // 事情的子项、按会话找事情、进展的历史。
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -88,5 +88,38 @@ describe("进展的历史", () => {
     const x = things(h)[0];
     expect(x.log).toHaveLength(100);
     expect(x.log.at(-1).text).toBe("「子项29」第 3 轮");
+  });
+});
+
+describe("并事情", () => {
+  it("前一件成了后一件的子项：问题、回复、键、历史都挪过去，前一件办完了", () => {
+    const h = home();
+    chief(h, "", "thing", "add", "--title", "迁移工具", "--session", "local_abc", "--key", "jira:RTC-1");
+    chief(h, JSON.stringify({ progress: "修好了等合", result: "https://github.com/o/r/pull/9", items: [{ title: "补单测", status: "done" }] }), "thing", "add", "--title", "Exit 落点", "--session", "local_abc", "--key", "jira:RTC-2", "--due", "2026-12-02");
+    chief(h, JSON.stringify({ question: "要给 Serlin 评审吗？", suggest: "要" }), "ask", "add", "--thing", "2");
+    writeFileSync(join(h, "replies.json"), JSON.stringify({ nextId: 2, items: [{ id: 1, event: 0, thing: 2, source: "slack", target: { channel: "D1", ts: "1.0" }, body: "合了", status: "pending", at: new Date().toISOString() }] }));
+    expect(JSON.parse(chief(h, null, "thing", "merge", "2", "--into", "1"))).toEqual({ into: 1, item: 1 });
+    const [a, b] = things(h);
+    expect(a.items.map((i: { title: string; status: string }) => [i.title, i.status])).toEqual([["Exit 落点", "doing"], ["补单测", "done"]]);
+    expect(a.items[0]).toMatchObject({ progress: "修好了等合", results: ["https://github.com/o/r/pull/9"] });
+    expect(a).toMatchObject({ status: "waiting_you", due: "2026-12-02", keys: ["jira:RTC-1", "jira:RTC-2"] });
+    expect(a.log.at(-1).text).toBe("并进了「Exit 落点」");
+    expect(a.log.some((l: { text: string }) => l.text === "「Exit 落点」修好了等合")).toBe(true);
+    expect(b).toMatchObject({ status: "done" });
+    expect(b.results.at(-1)).toBe("并进了「迁移工具」");
+    const all = JSON.parse(readFileSync(join(h, "things.json"), "utf8"));
+    expect(all.asks[0].thing).toBe(1);
+    expect(JSON.parse(readFileSync(join(h, "replies.json"), "utf8")).items[0].thing).toBe(1);
+    expect(chiefFails(h, null, "thing", "merge", "2", "--into", "1")).toMatch(/已经办完了/);
+    expect(chiefFails(h, null, "thing", "merge", "1", "--into", "1")).toMatch(/不能并进自己/);
+  });
+
+  it("工作会话的汇报开头（「chief 进展 #55」：）记的时候去掉", () => {
+    const h = home();
+    chief(h, "", "thing", "add", "--title", "调研");
+    chief(h, "「chief 进展 55」：新版文档发布了", "thing", "update", "1");
+    expect(things(h)[0].progress).toBe("新版文档发布了");
+    chief(h, JSON.stringify({ item: { title: "文档", progress: "chief 进展 #55: 改完了" } }), "thing", "update", "1");
+    expect(things(h)[0].items[0].progress).toBe("改完了");
   });
 });
