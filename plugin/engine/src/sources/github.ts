@@ -9,6 +9,7 @@ import { config } from "../config";
 import { keysOf } from "../keys";
 import { runProgram } from "../program";
 import { SOURCE_META } from "../shared/sources";
+import type { Posted } from "../shared/types";
 import type { SecretCheck } from "../slack/types";
 import { SourceError, escapeRe, plain, type Ask, type Source, type SourceDescriptor, type SourceItem } from "./types";
 
@@ -262,15 +263,34 @@ export class GitHubSource implements Source {
     return { url: out.html_url ?? null, ref: `${r.owner}/${r.repo}#${r.number}` };
   }
 
-  // 在 PR / issue 下面评论。
-  async comment(ref: string, body: string, signal: AbortSignal): Promise<{ url: string | null; ref: string }> {
+  // 在 PR / issue 下面评论。posted：评论编号，之后改、删用。
+  async comment(ref: string, body: string, signal: AbortSignal): Promise<{ url: string | null; ref: string; posted?: Posted }> {
     const r = prRef(ref);
     if (!r) throw new SourceError(`PR 写成 owner/repo#123：${ref}`);
     if (!body.trim()) throw new SourceError("评论是空的");
-    const out = JSON.parse(await this.gh(["api", "-X", "POST", `repos/${r.owner}/${r.repo}/issues/${r.number}/comments`, "-f", `body=${body.trim()}`], signal)) as { html_url?: string };
-    return { url: out.html_url ?? null, ref: `${r.owner}/${r.repo}#${r.number}` };
+    const out = JSON.parse(await this.gh(["api", "-X", "POST", `repos/${r.owner}/${r.repo}/issues/${r.number}/comments`, "-f", `body=${body.trim()}`], signal)) as { html_url?: string; id?: number };
+    const posted: Posted | undefined = Number.isSafeInteger(out.id) && out.id! > 0 ? { source: "github", repo: `${r.owner}/${r.repo}`, comment: out.id! } : undefined;
+    return { url: out.html_url ?? null, ref: `${r.owner}/${r.repo}#${r.number}`, ...(posted ? { posted } : {}) };
   }
 
+  // 改、删你（chief 替你）发的评论。仓库名和编号是发的时候记下的，照样核一遍再拼进路径。
+  async editComment(posted: Posted, body: string, signal: AbortSignal): Promise<void> {
+    if (!body.trim()) throw new SourceError("评论是空的");
+    await this.gh(["api", "-X", "PATCH", commentPath(posted), "-f", `body=${body.trim()}`], signal);
+  }
+
+  async deleteComment(posted: Posted, signal: AbortSignal): Promise<void> {
+    await this.gh(["api", "-X", "DELETE", commentPath(posted)], signal);
+  }
+
+}
+
+// repos/<owner>/<repo>/issues/comments/<编号>：只认发的时候记下的 GitHub 评论。
+export function commentPath(posted: Posted): string {
+  if (posted.source !== "github" || !/^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(posted.repo) || !Number.isSafeInteger(posted.comment) || posted.comment <= 0) {
+    throw new SourceError("这条不是记下来的 GitHub 评论，改不了");
+  }
+  return `repos/${posted.repo}/issues/comments/${posted.comment}`;
 }
 
 function local(bots?: () => readonly string[]): GitHubSource | null {
@@ -290,7 +310,12 @@ export const github: SourceDescriptor = {
   local: () => local(),
   build: async ({ bots }) => local(bots) ?? "没找到 gh",
   event: (item) => ({ key: keysOf(item.url)[0] ?? item.url, reply: { ref: `${String(item.payload.repo)}#${String(item.payload.number)}` } }),
-  comment: async (target, body, signal) => ({ url: (await need().comment(target.ref ?? "", body, signal)).url }),
+  comment: async (target, body, signal) => {
+    const out = await need().comment(target.ref ?? "", body, signal);
+    return { url: out.url, ...(out.posted ? { posted: out.posted } : {}) };
+  },
+  editComment: (posted, body, signal) => need().editComment(posted, body, signal),
+  deleteComment: (posted, signal) => need().deleteComment(posted, signal),
   approve: async (ref, body, signal) => ({ url: (await need().approve(ref, body, signal)).url }),
   async connect({ signal }) {
     const s = local();

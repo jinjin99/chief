@@ -24,6 +24,7 @@ import { SlackPlugin, SLACK_COOKIE_D, describeSendError, sentThreadKey, type Sla
 import type { ChannelStatus, InboundMessage } from "./slack/types";
 import { DESCRIPTORS, SOURCES, descriptorOf } from "./sources/registry";
 import type { Source, SourceItem } from "./sources/types";
+import type { Amend, Posted } from "./shared/types";
 import { loadTriage, released, shouldHold } from "./triage";
 import { appendEvent, ensureHome, loadCorrupt, loadDispatch, loadEnabled, readEvents, readJson, loadPolicy, loadState, loadThings, placementOf, paths, saveState, updateReplies, withLock, writeJson, type Enabled, type EngineState, type ChiefEvent, type Reply, type SourceHealth } from "./store";
 
@@ -231,6 +232,8 @@ export function recoverSending(): void {
   updateReplies((all) => {
     for (const r of all.items) {
       if (r.status === "sending") Object.assign(r, { status: "failed", error: "引擎重启时这条正在发，不确定对方收到没有，请去看一眼再决定重发" });
+      // 改、删发出去的那条办到一半引擎停了：不知道办没办成，标成没成，你去看一眼再决定要不要再点。
+      if (r.amend?.status === "working") r.amend = { ...r.amend, status: "failed", error: "引擎重启时正在办这一步，不确定办成没有，去对方那里看一眼" };
       // 旧版引擎排上的（你确认时没记下内容指纹）：放回待发出，你再点一次发送，不当成被改过。
       else if (r.status === "queued" && r.by === "you" && !r.confirm?.hash) {
         r.status = "pending";
@@ -241,11 +244,14 @@ export function recoverSending(): void {
   });
 }
 
-type SendResult = { url: string | null; warning?: string };
+// posted：发出去落在哪（之后改、删那条用）。
+type SendResult = { url: string | null; warning?: string; posted?: Posted };
 
 // 测试换成假的：真的发出去、弹通知都换掉。
 export interface EngineDeps {
   send?: (r: Reply) => Promise<SendResult>;
+  // 改、删发出去的那条（见 amendDue）。
+  amend?: (r: Reply, a: Amend) => Promise<void>;
   notify?: (title: string, body: string) => void;
   // 查 PR 状态（见 refs.ts）；不给就用本机的 gh。GitHub 来源没开时都不查。
   gql?: Gql;
@@ -263,6 +269,7 @@ export class Engine {
   private readonly abort = new AbortController();
   private polling = false;
   private sending = false;
+  private amending = false;
   private sendTimer: NodeJS.Timeout | null = null;
   private beatTimer: NodeJS.Timeout | null = null;
   private activityTimer: NodeJS.Timeout | null = null;
@@ -301,7 +308,10 @@ export class Engine {
       log(`检查上次没发完的回复没成：${error instanceof Error ? error.message : String(error)}`);
     }
     await this.startSlack();
-    this.sendTimer = setInterval(() => void this.sendDue(), SEND_CHECK_MS);
+    this.sendTimer = setInterval(() => {
+      void this.sendDue();
+      void this.amendDue();
+    }, SEND_CHECK_MS);
     // 面板看这个知道引擎在跑。
     const beat = () => {
       let data: SourceHealth | null = null;
@@ -580,7 +590,7 @@ export class Engine {
     this.sending = true;
     try {
       for (const [id, out] of [...this.unrecorded]) {
-        if (this.record(id, { status: "sent", sentAt: new Date().toISOString(), ...(out.url ? { url: out.url } : {}) })) this.unrecorded.delete(id);
+        if (this.record(id, { status: "sent", sentAt: new Date().toISOString(), ...(out.url ? { url: out.url } : {}), ...(out.posted ? { posted: out.posted } : {}) })) this.unrecorded.delete(id);
       }
       const now = Date.now();
       let due: Reply[];
@@ -626,7 +636,7 @@ export class Engine {
         }
         log(`回复 ${r.id} 发出去了（${r.source}）${out.warning ? `；${out.warning}` : ""}`);
         if (out.warning) notify(msg().imageFailedTitle, `${r.context.who ?? r.context.where}${msg().colon}${out.warning}`);
-        if (!this.record(r.id, { status: "sent", sentAt: new Date().toISOString(), ...(out.url ? { url: out.url } : {}), ...(out.warning ? { error: out.warning } : {}) })) this.unrecorded.set(r.id, out);
+        if (!this.record(r.id, { status: "sent", sentAt: new Date().toISOString(), ...(out.url ? { url: out.url } : {}), ...(out.posted ? { posted: out.posted } : {}), ...(out.warning ? { error: out.warning } : {}) })) this.unrecorded.set(r.id, out);
       }
     } catch (error) {
       log(`发回复出错：${error instanceof Error ? error.message : String(error)}`);
@@ -669,11 +679,83 @@ export class Engine {
       if (!this.state.threads.includes(key)) this.state.threads.push(key);
       this.persist();
       // 附的图跟着正文（发进哪个 thread 见 imageThreadOf）。正文已经发出去了：图没发上也不能算整条失败（重发会把正文再发一遍），记在 error 里给你看。
-      const failed = r.images?.length ? await this.slack.sendImages(sent, r.images) : [];
-      return { url: null, ...(failed.length > 0 ? { warning: `正文发出去了，图没发上：${failed.join("；")}` } : {}) };
+      const files: string[] = [];
+      const failed = r.images?.length ? await this.slack.sendImages(sent, r.images, files) : [];
+      const posted: Posted = { source: "slack", channel: sent.channel, ts: sent.chunks ?? [sent.ts], ...(files.length > 0 ? { files } : {}) };
+      return { url: null, posted, ...(failed.length > 0 ? { warning: `正文发出去了，图没发上：${failed.join("；")}` } : {}) };
     }
-    if (d?.comment) return { url: (await d.comment(r.target, r.body, signal)).url };
+    if (d?.comment) {
+      const out = await d.comment(r.target, r.body, signal);
+      return { url: out.url, ...(out.posted ? { posted: out.posted } : {}) };
+    }
     throw new Error(`${d?.meta.readOnly ?? `${SOURCE_LABELS[r.source]} 只读`}，请你到页面上自己回`);
+  }
+
+  // 你在面板上让改、删发出去的那条（chief reply edit-sent / delete-sent，带钥匙）：先标成 working（拿着锁，不会办两次），再去办，再记结果。
+  // 和 sendDue 一起每秒跑一次（测试直接调）。改成了：正文换成新的、原来的留在 amend.previous。
+  async amendDue(): Promise<void> {
+    if (this.amending) return;
+    this.amending = true;
+    try {
+      let todo: Reply[];
+      try {
+        todo = updateReplies((all) => {
+          const ready = all.items.filter((r) => r.amend?.status === "pending");
+          for (const r of ready) r.amend!.status = "working";
+          return ready.map((r) => structuredClone(r));
+        });
+      } catch (error) {
+        log(`这一轮没拿到要改、删的回复：${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+      const notify = this.deps.notify ?? ((t: string, b: string) => void say(t, b));
+      for (const r of todo) {
+        const a = r.amend!;
+        const what = a.kind === "edit" ? "改" : "删";
+        try {
+          await (this.deps.amend ?? ((x: Reply, y: Amend) => this.amendOne(x, y)))(r, a);
+          const doneAt = new Date().toISOString();
+          const patch: Partial<Reply> = a.kind === "edit"
+            ? { body: a.text ?? r.body, amend: { ...a, status: "done", doneAt, previous: r.body } }
+            : { amend: { ...a, status: "done", doneAt } };
+          if (!this.record(r.id, patch)) log(`回复 ${r.id} ${what}好了，结果没记上`);
+          log(`回复 ${r.id} 发出去的那条${what}好了（${r.source}）`);
+        } catch (error) {
+          const why = error instanceof Error ? error.message.slice(0, 200) : String(error);
+          if (!this.record(r.id, { amend: { ...a, status: "failed", error: why } })) log(`回复 ${r.id} ${what}没成，结果也没记上`);
+          log(`回复 ${r.id} 发出去的那条${what}没成：${why}`);
+          notify(msg().amendFailedTitle, `${r.context.who ?? r.context.where}${msg().colon}${why}`);
+        }
+      }
+    } finally {
+      this.amending = false;
+    }
+  }
+
+  private async amendOne(r: Reply, a: Amend): Promise<void> {
+    const p = r.posted;
+    if (!p) throw new Error("不知道这条发到哪了，到对方那里自己改");
+    const signal = AbortSignal.timeout(60_000);
+    if (p.source === "slack") {
+      if (!this.slack) throw new Error("Slack 没连上（chief connect slack）");
+      if (a.kind === "delete") {
+        const left = await this.slack.deleteSent(p.channel, p.ts, p.files ?? []);
+        if (left.length > 0) log(`回复 ${r.id} 删了，附的图有的没删掉：${left.join("；")}`);
+        return;
+      }
+      if (p.ts.length > 1) throw new Error("这条发出去时被切成了几段，改不了，只能删");
+      // 你自己改的：署名写成你确认过的。
+      await this.slack.editSent(p.channel, p.ts[0]!, a.text ?? "", signatureAttribution(loadPolicy().signature, "you"));
+      return;
+    }
+    const d = descriptorOf("github");
+    if (a.kind === "delete") {
+      if (!d?.deleteComment) throw new Error("GitHub 上删不了");
+      await d.deleteComment(p, signal);
+    } else {
+      if (!d?.editComment) throw new Error("GitHub 上改不了");
+      await d.editComment(p, a.text ?? "", signal);
+    }
   }
 
   private async pollAll(): Promise<void> {

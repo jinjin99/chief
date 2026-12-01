@@ -34,10 +34,11 @@
 //                                      always add|remove：「一定问我」名单（这些人、对话的回复引擎一律不直接发）；
 //                                      放宽发送的改动（直接发、直接 approve、白名单、固定回复、署名、always remove）不带 --yours（插件的钥匙）只会变成提议，等你在面板上采纳
 //   chief review <事件号> ok|wrong     你给主会话的一次判断标对错（错的时候标准输入给应该怎样）
-//   chief reply add|approve|new|list|edit|queue|confirm|ask-confirm|undo|drop|redo   回复 / approve / 主动发新消息：加进待发出、改、
+//   chief reply add|approve|new|list|edit|queue|confirm|ask-confirm|undo|edit-sent|delete-sent|drop|redo   回复 / approve / 主动发新消息：加进待发出、改、
 //                                      排队发（撤回期内可撤回，默认 10 秒；queue --policy 按规矩直接发，引擎再核一遍；confirm 以你的名义发，要插件的钥匙；
 //                                      ask-confirm 你在会话里说了发，等插件核对）、撤回、不发、让它重写
 //                                      edit-yours 你在面板上自己改的稿子（带钥匙，不按「不许写 chief 编号」拦）
+//                                      edit-sent / delete-sent 改、删已经发出去的那条（带钥匙，只有你在面板上点；Slack、GitHub 评论）
 //   chief key set|check|reset          「以你的名义发」的钥匙：插件配，原文不落在这里；reset 要你在终端里敲 reset 确认，清、换都会弹通知、面板挂提醒
 //                                      new --to 可以是一条 Slack 消息的链接：回到那条帖子的 thread 里；也可以是 GitHub PR、issue 的链接：在下面评论
 //   chief slack who <名字>             找 Slack 上的人，拿到 <@U…>（写进稿子才会真的提醒到人）

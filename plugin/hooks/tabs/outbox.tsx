@@ -122,6 +122,7 @@ export function sendingRow($: Engine, ui: Els, r: ReplyRow, now: number, fx?: Un
         {tail && <Box flexShrink={0}>{tail}</Box>}
       </Box>
       {fx?.state === 'failed' && <Text size="footnote" color="error" wrap="wrap">{w.undoFailed(fx.why ?? t().noReason)}</Text>}
+      {fx?.state === 'late' && r.kind !== 'approve' && (r.source === 'slack' || r.source === 'github') && <Text size="caption" dimColor wrap="wrap">{w.undoLateHint}</Text>}
     </Box>
   )
 }
