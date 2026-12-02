@@ -3,8 +3,10 @@
 // 引擎不碰 Claude。往外发的只有一种：你点了发送（或规矩允许）、过了撤回期（undoSeconds）的回复（replies.json 里 queued 的）。
 // 日志不写密钥和消息原文。
 import { execFile } from "node:child_process";
-import { readFileSync, watch as fsWatch, type FSWatcher } from "node:fs";
+import { existsSync, readFileSync, watch as fsWatch, type FSWatcher } from "node:fs";
+import { join } from "node:path";
 import { sessionsRoot, syncActivity, type SessionUpdate } from "./activity";
+import { antigravityRoot } from "./hosts/antigravity";
 import { archiveOld, archivedEvent } from "./archive";
 import { doneEvents } from "./done";
 import { config, liveConfig, loadConfig } from "./config";
@@ -291,6 +293,7 @@ export class Engine {
   private lastHubNag = 0;
   private slackDead = false;
   private sessionWatcher: FSWatcher | null = null;
+  private agWatcher: FSWatcher | null = null;
   // 见过的「要你定」。null = 引擎刚起来、还没看过一遍：已有的只记下不弹。
   private knownAsks: Set<number> | null = null;
 
@@ -344,6 +347,19 @@ export class Engine {
       });
     } catch (error) {
       log(`监听会话记录没成，改成每分钟看一次：${error instanceof Error ? error.message : String(error)}`);
+    }
+    // Antigravity 的会话记录（装了才有）：同样一变就看。
+    const brain = join(antigravityRoot(), "brain");
+    if (existsSync(brain)) {
+      try {
+        this.agWatcher = fsWatch(brain, { recursive: true }, (_type, name) => {
+          if (!name || !String(name).endsWith("transcript.jsonl")) return;
+          if (pending) clearTimeout(pending);
+          pending = setTimeout(watch, 500);
+        });
+      } catch {
+        // 监听不上：靠每分钟一次。
+      }
     }
     this.activityTimer = setInterval(watch, 60_000);
     void this.pollAll();
@@ -495,6 +511,7 @@ export class Engine {
     if (this.wakeTimer) clearInterval(this.wakeTimer);
     if (this.usageTimer) clearInterval(this.usageTimer);
     this.sessionWatcher?.close();
+    this.agWatcher?.close();
     this.abort.abort();
     await this.slack?.stop();
     this.persist();

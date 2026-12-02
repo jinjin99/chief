@@ -56,6 +56,9 @@ const DATA = {
   refs: "refs.json",
   // 分诊：扣住的事件插件看到哪了（见 triage.ts）。
   triage: "triage.json",
+  // 不靠应用自带工具的会话操作（见 commands/session.ts）：chief session 写请求，应用的适配（Antigravity 的 sidecar）去办、把结果写回。
+  sessionRequests: "session-requests.jsonl",
+  sessionResults: "session-results",
 } as const;
 
 // 放在 top 的：你的规矩、可调的数字和开关（见 config.ts）、chief export 导出的备份。

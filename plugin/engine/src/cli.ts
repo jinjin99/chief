@@ -16,6 +16,8 @@
 //   chief watch                        ~/chief/data 里有文件变了就打一行（面板用它即时刷新）
 //   chief cursor [N]                   主会话处理到第几条
 //   chief hub [stop]                   主会话在不在听；stop 让它停下
+//   chief hub open                     Antigravity 的主会话开张时跑（sidecar 凭它认出主会话）
+//   chief session start|send|list      Antigravity 里开会话、给会话发消息（sidecar 去办）
 //   chief engine stop|start|restart    停下 / 开起 / 重启引擎
 //   chief route get|set|list|drop      对应表：事件的键 → 会话
 //   chief mark <事件号...> ignored|noted|forwarded|opened|asked [--session S --title T --thing T]（标准输入给理由）；--upto N ignored 跳过旧的
@@ -58,6 +60,7 @@ import { importCandidates, review, rules } from "./commands/rules";
 import { archive, awake, configCmd, connect, disconnect, doctor, engineCmd, install, logs, run, slackCmd, status, uninstall } from "./commands/setup";
 import { searchCmd } from "./commands/search";
 import { ask, board, thing } from "./commands/things";
+import { session } from "./commands/session";
 import { triage } from "./commands/triage";
 import { undoCmd } from "./commands/undo";
 import { migrateAll } from "./migrate";
@@ -106,6 +109,7 @@ const COMMANDS: Readonly<Record<string, (args: string[]) => Promise<void> | void
   undo: (args) => undoCmd(args),
   search: (args) => searchCmd(args),
   triage: (args) => triage(args),
+  session: (args) => session(args),
 };
 
 async function main(argv: string[]): Promise<void> {

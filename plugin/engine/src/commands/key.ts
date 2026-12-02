@@ -2,7 +2,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
-import { fail, stdinText } from "../args";
+import { fail, flag, stdinText } from "../args";
 import { say } from "../engine";
 import { msg } from "../messages";
 import { ensureHome, paths } from "../store";
@@ -12,16 +12,30 @@ export function keyHash(key: string): Buffer {
   return createHash("sha256").update(key, "utf8").digest();
 }
 
-export function keyMatches(key: string): boolean {
+// 钥匙文件一行一把：「指纹」或「指纹 应用名」（Claude Code 插件的那把没写名字，其余的写 antigravity 这样的名字）。
+// 一个应用一把：各自只在自己的插件存储里，谁的都能以你的名义发。
+const HOST = /^[a-z][a-z0-9-]{0,30}$/;
+
+function keyLines(): { hash: string; host: string }[] {
   const file = paths().confirmKey;
-  if (!existsSync(file) || !key) return false;
-  const want = Buffer.from(readFileSync(file, "utf8").trim(), "hex");
-  const got = keyHash(key);
-  return want.length === got.length && timingSafeEqual(want, got);
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8").split("\n").flatMap((l) => {
+    const [hash, host] = l.trim().split(/\s+/);
+    return hash && /^[0-9a-f]{64}$/.test(hash) ? [{ hash, host: host ?? "claude" }] : [];
+  });
 }
 
-// 钥匙的记录：first 第一次配（不用提醒）；reset 清掉了；set 清掉以后又配了一把（换了钥匙）。
-export type KeyLogEntry = { at: string; what: "first" | "reset" | "set"; tty?: boolean };
+export function keyMatches(key: string): boolean {
+  if (!key) return false;
+  const got = keyHash(key);
+  return keyLines().some((l) => {
+    const want = Buffer.from(l.hash, "hex");
+    return want.length === got.length && timingSafeEqual(want, got);
+  });
+}
+
+// 钥匙的记录：first 第一次配（不用提醒）；reset 清掉了；set 又配了一把（换了钥匙，或者多了一个应用，host 是哪个应用）。
+export type KeyLogEntry = { at: string; what: "first" | "reset" | "set"; tty?: boolean; host?: string };
 
 export function keyLog(): KeyLogEntry[] {
   if (!existsSync(paths().keyLog)) return [];
@@ -38,8 +52,8 @@ export function keyLog(): KeyLogEntry[] {
 // 测试的数据目录在系统临时目录里：不弹（动的也不是你真的钥匙）。写死目录，不看 TMPDIR（那是谁都能设的）。
 export const TEMP_DIRS = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"];
 
-export function keyChanged(what: KeyLogEntry["what"], tty: boolean): void {
-  appendFileSync(paths().keyLog, `${JSON.stringify({ at: new Date().toISOString(), what, tty })}\n`, { mode: 0o600 });
+export function keyChanged(what: KeyLogEntry["what"], tty: boolean, host?: string): void {
+  appendFileSync(paths().keyLog, `${JSON.stringify({ at: new Date().toISOString(), what, tty, ...(host ? { host } : {}) })}\n`, { mode: 0o600 });
   if (what === "first" || TEMP_DIRS.some((d) => paths().home.startsWith(d))) return;
   // 要紧的：免打扰也弹。
   say(msg().keyTitle, what === "reset" ? msg().keyReset : msg().keySet, true);
@@ -77,17 +91,22 @@ export async function keyCmd(args: string[]): Promise<void> {
     return;
   }
   if (sub === "set") {
-    if (existsSync(paths().confirmKey)) {
-      if (keyMatches(key)) {
-        // 以前配的钥匙没有记录：补一行，之后被删了再配能认出是换了。
-        if (keyLog().length === 0) keyChanged("first", false);
-        return void process.stdout.write("已经是这把了\n");
-      }
-      fail("已经配过另一把钥匙：要换，你在终端跑 chief key reset，再重新加载插件");
+    // --host：别的应用（Antigravity 等）的插件配自己的钥匙；不写是 Claude Code 插件。
+    const host = flag(args, "--host") ?? "claude";
+    if (!HOST.test(host)) fail("--host 写应用名：小写字母、数字、-");
+    const lines = keyLines();
+    if (keyMatches(key)) {
+      // 以前配的钥匙没有记录：补一行，之后被删了再配能认出是换了。
+      if (keyLog().length === 0) keyChanged("first", false);
+      return void process.stdout.write("已经是这把了\n");
     }
+    if (lines.some((l) => l.host === host)) fail("这个应用已经配过另一把钥匙：要换，你在终端跑 chief key reset，再重新加载插件");
     ensureHome();
-    writeFileSync(paths().confirmKey, `${keyHash(key).toString("hex")}\n`, { mode: 0o600 });
-    keyChanged(keyLog().length === 0 ? "first" : "set", process.stdin.isTTY === true);
+    const line = host === "claude" ? keyHash(key).toString("hex") : `${keyHash(key).toString("hex")} ${host}`;
+    appendFileSync(paths().confirmKey, `${line}\n`, { mode: 0o600 });
+    // 第一把不提醒；之后再加的（换了一把、或者多了一个应用）都记下来、弹通知，面板挂着提醒直到你点知道了：
+    // 主会话和你是同一个系统用户，它也能自己配一把，拦不死，所以要让你看见。
+    keyChanged(keyLog().length === 0 && lines.length === 0 ? "first" : "set", process.stdin.isTTY === true, host === "claude" ? undefined : host);
     process.stdout.write("钥匙配好了\n");
     return;
   }

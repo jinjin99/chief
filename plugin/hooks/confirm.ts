@@ -32,7 +32,9 @@ export async function ensureKey($: Engine): Promise<'ok' | 'mismatch' | 'none'> 
   } catch {
     return 'none'
   }
-  const out = await $.process.run([bin, 'key', 'set'], { stdin: await confirmKey($) }).catch(() => null)
+  // 跑在别的应用里（网页版运行时，见 plugin/hosts/web）：钥匙按应用记，各配各的。
+  const host = (globalThis as { chiefHost?: unknown }).chiefHost
+  const out = await $.process.run([bin, 'key', 'set', ...(typeof host === 'string' ? ['--host', host] : [])], { stdin: await confirmKey($) }).catch(() => null)
   return out?.exitCode === 0 ? 'ok' : 'mismatch'
 }
 

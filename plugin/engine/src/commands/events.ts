@@ -301,5 +301,10 @@ export function hub(args: string[]): void {
     process.stdout.write("主会话会在 1 秒内停下\n");
     return;
   }
+  // open：Antigravity 的主会话开张时跑一次。sidecar 在会话记录里认这条命令，认出谁是主会话，之后有新事件就发消息叫醒它。
+  if (args[0] === "open") {
+    process.stdout.write(`${JSON.stringify({ cursor: loadCursor(), ...hubAlive() })}\n`);
+    return;
+  }
   process.stdout.write(`${JSON.stringify(hubAlive())}\n`);
 }

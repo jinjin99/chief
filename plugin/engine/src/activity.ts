@@ -5,6 +5,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { AG_SESSION, antigravityRecord } from "./hosts/antigravity";
 import { loadThings, paths, readJson, writeJson } from "./store";
 
 export interface SessionActivity {
@@ -171,12 +172,23 @@ export function hubPermissionMode(): string | null {
 
 // 扫一遍事情清单里挂着会话的事，记下各会话的动静。返回有新进展的会话（最后的话变了的）。
 export function syncActivity(): SessionUpdate[] {
-  const things = loadThings().things.filter((t) => t.session && SESSION_ID.test(t.session) && t.status !== "done" && t.status !== "dropped");
+  const things = loadThings().things.filter((t) => t.session && (SESSION_ID.test(t.session) || AG_SESSION.test(t.session)) && t.status !== "done" && t.status !== "dropped");
   const before = readJson<Record<string, SessionActivity>>(paths().activity, {});
   const next: Record<string, SessionActivity> = {};
   const updates: SessionUpdate[] = [];
   for (const t of things) {
     const id = t.session!;
+    // Antigravity 的会话（编号是 UUID）：读它的会话记录，没有标题、归档、等你点的框。
+    if (AG_SESSION.test(id)) {
+      const rec = antigravityRecord(id);
+      if (!rec) continue;
+      const old = before[id];
+      next[id] = { at: rec.at, size: rec.size, saidAt: rec.said.at, waiting: null, title: old?.title ?? "", permissionMode: null, archived: false, last: rec.said.text };
+      if (old !== undefined && rec.said.text && rec.said.text !== old.last) {
+        updates.push({ thing: t.id, title: t.title, session: id, at: rec.said.at ?? rec.at, last: rec.said.text, asking: ASKING.test(rec.said.text) });
+      }
+      continue;
+    }
     const file = recordPath(id);
     if (!file) continue;
     let rec: { lastActivityAt?: number; cliSessionId?: string; lastAssistantCliSessionId?: string; cwd?: string; title?: string; permissionMode?: string; isArchived?: boolean };

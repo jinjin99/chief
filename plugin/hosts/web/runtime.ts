@@ -8,6 +8,8 @@ import { dirname } from 'node:path'
 import { ELEMENTS, render, type Handlers, type Node } from './tree'
 
 export interface Host {
+  // 应用名（antigravity、web）：确认钥匙按它分开记（chief key set --host）。
+  name: string
   // 插件目录（plugin/），面板读版本号用。
   pluginRoot: string
   // 插件存储（确认钥匙在里面）：只有这个进程读写，权限 600。
@@ -96,6 +98,7 @@ const matches = (m: unknown, e: Record<string, unknown>) =>
   m === undefined || (typeof m === 'object' && m !== null && Object.entries(m).every(([k, v]) => e[k] === v))
 
 export function createRuntime(host: Host): Runtime {
+  Object.assign(globalThis, { chiefHost: host.name })
   const hooks = new Map<string, { matcher: unknown; fn: Hook }[]>()
   const toasts: { at: number; text: string }[] = []
   const listeners = new Set<() => void>()

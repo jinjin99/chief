@@ -15,6 +15,7 @@ registerHooks({ resolve: (spec, ctx, next) => (spec === 'claude-code' ? { url: s
 
 const pluginRoot = resolve(import.meta.dirname, '../..')
 const rt = createRuntime({
+  name: 'web',
   pluginRoot,
   storePath: process.env.CHIEF_WEB_STORE ?? join(homedir(), '.chief-web', 'store.json'),
   cwd: process.cwd(),
