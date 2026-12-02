@@ -9,7 +9,7 @@ import { ackKeyAlerts, answerAll, answerAsk, decideProposal, dismissAsk, engineD
 import { markReread } from '../data'
 import { fxOf, inboxOf, type Card, type SysItem } from '../inbox'
 import { sourceName, t } from '../i18n'
-import { RELOAD_SKILL, ago, dueLabel, listify, prFlags, replyGist, short, splitAsk, startOfToday, whatOf, type Els } from '../ui'
+import { ago, dueLabel, listify, prFlags, replyGist, short, splitAsk, startOfToday, whatOf, type Els } from '../ui'
 import { replyCard, sendingRow } from './outbox'
 
 export function nowTab($: Engine, ui: Els, s: Snapshot, opened: string[] = [], edit: Record<string, string> = {}, undoing: Record<string, UndoFx> = {}, now = Date.now()) {
@@ -43,7 +43,7 @@ export function nowTab($: Engine, ui: Els, s: Snapshot, opened: string[] = [], e
       case 'source':
         return row('error', w.sourceDown(sourceName(x.id), short(x.why || t().noReason, 80)), null, <Button key={`sys-src-${x.id}`} onPress={() => setTab($, 'setup')}>{w.toSetup}</Button>)
       case 'reread':
-        return row(undefined, w.reread, null, <Button key="sys-reread" variant="primary" onPress={() => { void tell($, RELOAD_SKILL, w.rereadButton); void markReread($) }}>{w.rereadButton}</Button>)
+        return row(undefined, w.reread, null, <Button key="sys-reread" variant="primary" onPress={() => { void tell($, t().app.reloadSkill, w.rereadButton); void markReread($) }}>{w.rereadButton}</Button>)
       case 'proposal':
         return row(undefined, w.proposal(x.text), x.basis ? t().policy.basis(x.basis) : null,
           <Button key={`pa${x.id}`} variant="primary" onPress={() => decideProposal($, x.id, true)}>{t().policy.accept}</Button>,

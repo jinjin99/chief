@@ -38,3 +38,21 @@ describe("网页版面板的 HTML", () => {
     expect(html).toContain("border:1px solid var(--c-inactive)");
   });
 });
+
+describe("别的应用里的面板文字", () => {
+  it("不提 Claude 的斜杠命令和 Skill 工具；Claude 里照旧", async () => {
+    const { DICTS, setLocale, t } = await import("../../hooks/i18n");
+    for (const loc of ["zh", "en"] as const) {
+      setLocale(loc);
+      (globalThis as { chiefHost?: string }).chiefHost = "antigravity";
+      const d = t();
+      for (const s of [d.app.crashHint, d.app.reloadSkill, d.header.hubDownHelp, d.setup.keyMismatch, d.setup.listening, d.setup.useThis, d.setup.firstSteps, d.setup.updateFailed]) {
+        expect(s).not.toMatch(/(^|[\s「（])\/chief\b|\/reload-plugins|Skill 工具|Monitor/);
+      }
+      expect(d.setup.title).toBe(DICTS[loc].setup.title);
+      delete (globalThis as { chiefHost?: string }).chiefHost;
+      expect(t().setup.listening).toBe(DICTS[loc].setup.listening);
+    }
+    setLocale("zh");
+  });
+});

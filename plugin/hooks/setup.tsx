@@ -10,9 +10,10 @@ import type { Doctor, Setup, Snapshot } from '../types'
 import { act, engineDo, hubStop, setLanguage, showLogs, skipOld, tell, testMessage, toggle } from './actions'
 import { ensureKey } from './confirm'
 import { chiefDir, markReread, refresh } from './data'
+import { onClaude } from './host'
 import { usageBox } from './tabs/eval'
 import { locale, sourceName, t } from './i18n'
-import { RELOAD_SKILL, ago, select, type Els } from './ui'
+import { ago, select, type Els } from './ui'
 
 const setup = atom({ plugin: 'chief', key: 'setup' } as const, { installed: false, doctor: null, busy: '', said: '', cwd: '', key: 'none' } as Setup)
 
@@ -280,7 +281,7 @@ export function setupTab($: Engine, ui: Els, st: Setup, s: Snapshot | null, logT
       {keyWarn}
       {note(w.listening)}
       {buttons(
-        <Button key="hub-reload" onPress={() => { void tell($, RELOAD_SKILL, w.reload); void markReread($) }}>{w.reload}</Button>,
+        <Button key="hub-reload" onPress={() => { void tell($, t().app.reloadSkill, w.reload); void markReread($) }}>{w.reload}</Button>,
         skip,
         moreButton('hub'),
         more('hub') ? <Button key="hub-stop" onPress={() => hubStop($)}>{w.hubStop}</Button> : null,
@@ -402,7 +403,7 @@ export function setupTab($: Engine, ui: Els, st: Setup, s: Snapshot | null, logT
           {note(w.digest(d.digest?.morning ?? null, d.digest?.evening ?? null))}
         </Box>
       ), true)}
-      {d?.triage !== undefined && block('set-triage', null, w.triageTitle, (
+      {d?.triage !== undefined && onClaude() && block('set-triage', null, w.triageTitle, (
         <Box flexDirection="column" gap="xs">
           {note(w.triageHelp)}
           {'Select' in ui
@@ -443,7 +444,7 @@ export function setupTab($: Engine, ui: Els, st: Setup, s: Snapshot | null, logT
           {buttons(<Button key="import" onPress={() => tell($, 'chief：导入现在在做的事', t().things.import)}>{t().things.import}</Button>)}
         </Box>
       ))}
-      {s !== null && usageBox(ui, s.hubUsage, s.usage)}
+      {s !== null && onClaude() && usageBox(ui, s.hubUsage, s.usage)}
       {st.said !== '' && <Text size="footnote" color="error" wrap="wrap">{w.lastFailed(st.said)}</Text>}
       {buttons(button('setup-recheck', st.busy === 'check' ? w.checking : w.recheck, !busy, () => void recheck($), false))}
     </Box>

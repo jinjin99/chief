@@ -257,8 +257,13 @@ const rt = createRuntime({
   pluginRoot: resolve(here, '../..'),
   storePath: join(dataDir, 'store.json'),
   cwd: join(homedir(), 'chief'),
+  // 面板发给主会话的话。还没有主会话（或者主会话让出去了）时点「开消息中心」：在 chief 项目里开一个新会话当主会话。
   submit: async text => {
-    if (!hub) throw new Error('还没认出主会话：在 Antigravity 里开一个会话说「开 chief 消息中心」')
+    if (text.trim() === '开 chief 消息中心' && (!hub || hubAt <= yieldedAt)) {
+      await startConversation(text, 'chief 消息中心')
+      return
+    }
+    if (!hub) throw new Error('还没有主会话：到设置页点「开消息中心」')
     await sendTo(hub, text)
   },
 })

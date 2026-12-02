@@ -171,5 +171,3 @@ export function select(ui: Els, key: string, value: string, options: { value: st
     : <Text>{options.find(o => o.value === value)?.label ?? value}</Text>
 }
 
-// 「重读规则」发给主会话的话：写全怎么做，主会话手上还是旧规则也看得懂。
-export const RELOAD_SKILL = 'chief：重读规则。插件更新过：用 Skill 工具重新调用 chief:hub，读到最新的规则。不用重新开张，也不用重挂 Monitor（监听一直挂着）。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。'

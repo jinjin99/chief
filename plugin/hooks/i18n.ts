@@ -2,6 +2,7 @@
 // en 照 zh 的类型写：少一项、多一项 tsc 都会报错。两边都用的名字（场景、做法、来源）在 engine/src/shared/i18n.ts。
 // 交给主会话的话（「chief：…」开头的那些、批注、重读规则）不在这里：hub skill 认的是中文原话，换了语言也照旧。
 import { labels, localeOf, sourceLabelIn, type Locale, type SharedLabels } from '../engine/src/shared/i18n'
+import { hostName } from './host'
 
 let current: Locale = 'zh'
 
@@ -29,6 +30,8 @@ const zh = {
     loading: '正在读 chief…',
     crashed: (why: string) => `面板画不出来：${why}`,
     crashHint: '把这句截图给我；先试试关掉面板再输入 /chief。',
+    // 「重读规则」发给主会话的话：写全怎么做，主会话手上还是旧规则也看得懂。两种语言都发这句中文（主会话认得）。
+    reloadSkill: 'chief：重读规则。插件更新过：用 Skill 工具重新调用 chief:hub，读到最新的规则。不用重新开张，也不用重挂 Monitor（监听一直挂着）。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。',
   },
   time: {
     never: '从没',
@@ -565,6 +568,7 @@ const en: Dict = {
     loading: 'Loading chief…',
     crashed: (why: string) => `The panel failed to render: ${why}`,
     crashHint: 'Send me a screenshot of this; first try closing the panel and typing /chief again.',
+    reloadSkill: 'chief：重读规则。插件更新过：用 Skill 工具重新调用 chief:hub，读到最新的规则。不用重新开张，也不用重挂 Monitor（监听一直挂着）。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。',
   },
   time: {
     never: 'never',
@@ -1084,8 +1088,56 @@ const en: Dict = {
 export const DICTS: Readonly<Record<Locale, Dict>> = { zh, en }
 
 // 当前语言的字典。
+// 跑在 Claude 以外的应用里（见 host.ts）：提到 /chief、/chief:hub、/reload-plugins、App 的这些话换成那里的说法。
+const AWAY_RELOAD = 'chief：重读规则。插件更新过：重新 Read chief-hub skill 的 SKILL.md 和它 rules/ 里的 SKILL.md，读到最新的规则。不用重新开张。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。'
+type Away = { [K in keyof Dict]?: Partial<Dict[K]> }
+const AWAY: Readonly<Record<Locale, Away>> = {
+  zh: {
+    app: {
+      ...zh.app,
+      crashHint: '把这句截图给我；先试试关掉 chief 标签再打开。',
+      reloadSkill: AWAY_RELOAD,
+    },
+    header: { ...zh.header, hubDownHelp: '到设置页点「开消息中心」，会开一个新会话接着处理。' },
+    setup: {
+      ...zh.setup,
+      keyMismatch: '面板上的「发送」现在用不了：chief 记的这个应用的钥匙和面板的对不上（多半重装过）。在终端跑 ~/chief/data/bin/chief key reset，再重启这个应用。',
+      listening: '在听，新消息进来会自动处理。插件更新过的话点「重读规则」，主会话会读到新的做事方式，不用重新开张。',
+      useThis: '点下面的按钮，会在 chief 项目里开一个新会话当主会话，之后一直开着。',
+      firstSteps: '1. 装引擎：在终端跑 plugin/setup.sh。2. 登录 Slack（GitHub、Jira 可选）。3. 开主会话：点「开消息中心」。',
+      updateFailed: 'chief 引擎没更新成功：在设置页点「更新引擎」看看哪里不对',
+    },
+  },
+  en: {
+    app: {
+      ...en.app,
+      crashHint: 'Send me a screenshot of this; first try closing the chief tab and opening it again.',
+      reloadSkill: AWAY_RELOAD,
+    },
+    header: { ...en.header, hubDownHelp: 'Click "Start hub" on the Setup tab; a new conversation picks up from here.' },
+    setup: {
+      ...en.setup,
+      keyMismatch: '"Send" in the panel does not work right now: the key chief has for this app does not match the panel (probably reinstalled). Run ~/chief/data/bin/chief key reset in a terminal, then restart this app.',
+      listening: 'Listening; new messages are handled automatically. After a plugin update, click "Reload rules" so the hub picks up the new behaviour without restarting.',
+      useThis: 'Click below to open a new conversation in the chief project as the hub; keep it open.',
+      firstSteps: '1. Install the engine: run plugin/setup.sh in a terminal. 2. Log in to Slack (GitHub and Jira optional). 3. Start the hub: click "Start hub".',
+      updateFailed: 'chief engine update failed: click "Update engine" on the Setup tab to see what went wrong',
+    },
+  },
+}
+
+const merged = new Map<string, Dict>()
+
 export function t(): Dict {
-  return DICTS[current]
+  const host = hostName()
+  if (host === 'claude') return DICTS[current]
+  const k = `${host}:${current}`
+  let d = merged.get(k)
+  if (!d) {
+    d = { ...DICTS[current], ...AWAY[current] } as Dict
+    merged.set(k, d)
+  }
+  return d
 }
 
 // 两边都用的名字（场景、做法、来源……），当前语言的。
