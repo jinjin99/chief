@@ -1,44 +1,40 @@
 # 跑在不同的应用里
 
-chief 原来只跑在 Claude App 里。现在拆成两层：和应用无关的公共层，加上每个应用一份薄的适配。目标是各个应用里功能一样。
-
-## 哪些和应用有关
-
-chief 靠应用做六件事，其余都在引擎和 `chief` 命令里，跟应用无关：
-
-| 要应用做的 | Claude App | Antigravity |
-| --- | --- | --- |
-| 叫醒主会话 | 主会话自己挂 Monitor 跟 `chief events --follow` | sidecar 跟 `chief events --follow`，有新事件就 `agentapi send-message` 给主会话 |
-| 开工作会话、给会话发消息 | 主会话用 App 的 `start_session` / `send_message` | 主会话和工作会话跑 `chief session start / send`，sidecar 用 `agentapi` 去办 |
-| 看会话的动静（说了什么、停没停、归档没有） | 读 App 的会话记录 | 读 `~/.gemini/antigravity/brain/<会话>/.system_generated/logs/transcript.jsonl` |
-| 面板 | Claude Code 插件（TSX） | sidecar 的网页，开在侧边栏 |
-| 确认钥匙、核对「你说了发」 | 插件存储；Claude Code 标出哪句是你敲的 | sidecar 的数据目录；会话记录里你敲的是 `USER_EXPLICIT`，sidecar 发的是 `SYSTEM_MESSAGE` |
-| 分诊用的便宜模型 | `$.model.complete`（Haiku） | 暂不分诊，事件直接交主会话 |
+chief 原来只跑在 Claude App 里。现在分成和应用无关的公共层，加上每个应用一份薄的适配，各个应用里功能一样。
 
 ## 公共层
 
-- **引擎和 `chief` 命令**：不变。新加：
-  - `chief snapshot`：面板要的那一份数据（原来插件的 `hooks/data.ts` 自己读文件算），算法在 `engine/src/shared/snapshot.ts`，Claude 面板和网页面板用同一份。
-  - `chief host`：现在跑在哪个应用（`config.json` 的 `host`，`claude` / `antigravity`）。会话动静按它选读法（`engine/src/hosts/`）。
-  - `chief session start / send / list`：不靠应用自带工具的会话操作。请求写进 `data/session-requests.jsonl`，由应用的适配去办，结果写回 `data/session-results.json`。Claude App 不用它（主会话直接用 App 的工具）。
-- **面板的逻辑**：「要你」怎么排（`inbox.ts`）、测评怎么算、文字怎么整理（`tidy`、`sentences`）、两种语言的字典，搬到 `engine/src/shared/`，两种面板都 import。按钮背后都是 `chief` 命令，本来就是公共的。
-- **主会话的规矩**：`skills/hub/` 里写「派活」「转告」「看会话」这些动作，不写某个应用的工具名；每个应用一份 `skills/hub/hosts/<应用>.md` 写这些动作在这个应用里怎么做。
+- **引擎和 `chief` 命令**：收发消息、事情、问题、回复、规矩，本来就和应用无关。
+- **面板**：`plugin/hooks` 只有一份。它只通过 Claude Code 插件接口（`$`）碰外面，用到的不多：读写文件、跑命令、插件存储、定时、提示、给主会话发话，画的元素只有 Box、Text、Button、Input、Select、Markdown、Code、Svg。`plugin/hosts/web` 在 Node 里把这些实现了一遍，画出来的树翻成 HTML，面板原样跑在网页里。网页只听本机，每个请求都要带令牌。
+- **主会话的规矩**：`plugin/skills/hub` 只有一份。别的应用的 skill 只是一张对照表，写清楚规矩里的 App 工具在这个应用里换成什么。
+- **会话操作**：`chief session start / send / list`。没有 App 会话工具的应用里，主会话和工作会话用它开会话、发消息；请求写进 `data/session-requests.jsonl`，由应用的适配去办，结果写回 `data/session-results/`。
+- **会话动静**：引擎按会话编号认是哪个应用的：`local_…` 读 Claude App 的记录，UUID 读 Antigravity 的 `brain/<会话>/.system_generated/logs/transcript.jsonl`。两个应用可以同时用。
+- **确认钥匙**：每个应用一把（`chief key set --host <应用>`），各自只在自己的插件存储里。已经有钥匙时再加一把，照「换了钥匙」记下来、弹通知、面板挂着提醒到你点知道了。
 
-## 适配
+## 每个应用的适配
 
-- `plugin/`：Claude Code 插件，原样。
-- `hosts/antigravity/`：Antigravity 插件，`plugin.json` 加一个 sidecar（`sidecars/chief/`）和 hub skill。sidecar 是一个 Node 进程，用引擎装好的 tsx 跑，做四件事：叫醒主会话、办会话请求、网页面板、确认钥匙。
+| 要应用做的 | Claude App（`plugin/`） | Antigravity（`plugin/hosts/antigravity/`） |
+| --- | --- | --- |
+| 面板 | Claude Code 插件 | sidecar 用 `plugin/hosts/web` 跑同一份面板，开在侧边栏 |
+| 叫醒主会话 | 主会话挂 Monitor 跟 `chief events --follow` | sidecar 认出主会话（会话记录里最近跑过 `chief hub open` 的），替它挂 `chief events --follow`，新事件攒几秒用 `agentapi send-message` 发过去 |
+| 开会话、发消息 | App 的 `start_session` / `send_message` | `chief session`，sidecar 用 `agentapi` 去办 |
+| 核对「你说了发」 | Claude Code 标出哪句是你敲的 | sidecar 读主会话的记录：你敲的是 `USER_INPUT`，sidecar 和别的会话发的是系统消息 |
+| 分诊用的便宜模型 | `$.model.complete`（Haiku） | 暂时没有，事件直接交主会话 |
 
-## 顺序
+主会话只能有一个：在哪个应用里开张，就是哪个。Antigravity 的 sidecar 被别处接手、被你叫停后让出来，要这边再有会话跑 `chief hub open` 才再接手。
 
-1. 公共层：`chief snapshot`、`chief host`、会话动静按应用读、`chief session`。
-2. Antigravity sidecar：叫醒主会话、办会话请求、最小的面板（要你页）、钥匙。
-3. 网页面板补齐：进度、规矩、设置，和 Claude 面板功能一样。
-4. 主会话规矩按动作改写，加 `hosts/antigravity.md`。
-5. Cursor。
+## 装
+
+- Claude App：照 README。
+- Antigravity：先装好引擎（`plugin/setup.sh`），在 Antigravity 里建一个开在 `~/chief` 的项目，再跑 `plugin/hosts/antigravity/install.sh`。
 
 ## Antigravity 已知的限制
 
-- 新会话只能开在 sidecar 所在项目的文件夹里，不能指定目录。工作会话在转交说明里写清楚去哪个目录做。
-- 没有列出会话的接口，`chief session list` 扫 `brain/` 目录。
-- `get-conversation-metadata` 不给标题、状态、输出，这些都从会话记录里读。
+- 新会话只能开在 sidecar 所在项目（`~/chief`）里，不能指定目录：转交说明里写清楚去哪个仓库目录做。
+- 读不到会话标题、归档没有、停在等你点的框上没有：「会话结束了」的提醒和「会话等你点」在这里不出。
+- 没有分诊：每条新消息都叫醒主会话，比 Claude 那边多用一些额度。
+- 面板的「去会话」跳不过去（没有能直接打开会话的链接），会改成让主会话告诉你是哪个会话。
+
+## 下一步
+
+- Cursor：同样的网页面板（浏览器或 VS Code 扩展里的网页视图），主会话用它的命令行在后台跑。
