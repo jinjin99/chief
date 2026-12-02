@@ -49,7 +49,7 @@ describe("别的应用里的面板文字", () => {
       for (const s of [d.app.crashHint, d.header.hubDownHelp, d.setup.keyMismatch, d.setup.listening, d.setup.useThis, d.setup.firstSteps, d.setup.updateFailed]) {
         expect(s).not.toMatch(/(^|[\s「（])\/chief\b|\/reload-plugins|Skill 工具|Monitor/);
       }
-      expect(d.setup.title).toBe(DICTS[loc].setup.title);
+      expect(d.setup.install).toBe(DICTS[loc].setup.install);
       delete (globalThis as { chiefHost?: string }).chiefHost;
       expect(t().setup.listening).toBe(DICTS[loc].setup.listening);
     }
