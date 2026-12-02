@@ -1,0 +1,58 @@
+# main 上 plugin.json 的版本号变了、还没有这个 tag：跑 scripts/release.sh（测试、打 tag、marketplace.json 指过去），推回去。
+# 版本号没变的推送不发版。
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: [plugin/.claude-plugin/plugin.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 看版本号是不是新的
+        id: v
+        run: |
+          v=$(node -p 'require("./plugin/.claude-plugin/plugin.json").version')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
+            echo "v$v 已经发过了，跳过"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.new == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: plugin/engine/package-lock.json
+      - name: 发版
+        if: steps.v.outputs.new == 'true'
+        env:
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          (cd plugin/engine && npm ci)
+          npm install -g @anthropic-ai/claude-code
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          scripts/release.sh "$V"
+          git push origin "v$V"
+          # 跑测试这段时间 main 上可能又有新提交：接到最新的上面再推，试三次
+          for i in 1 2 3; do
+            git pull --rebase -q origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

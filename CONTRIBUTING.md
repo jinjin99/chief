@@ -64,10 +64,8 @@ claude plugin test plugin   # 面板（plugin/tests）
 
 ## 发版
 
-```bash
-# 先把 plugin/.claude-plugin/plugin.json 的 version 改成新版本号，在 CHANGELOG.md 里把「未发布」改成这个版本，一起提交
-scripts/release.sh 0.3.1     # 跑测试、打 tag、把 marketplace.json 指到这个 tag，提交在本地
-git push origin main v0.3.1  # 确认没问题再推
-```
+把 `plugin/.claude-plugin/plugin.json` 的 version 改成新版本号，在 CHANGELOG.md 里写上这个版本，一起提交推到 main。GitHub 上的 release 流程（`.github/workflows/release.yml`）看到新版本号就跑 `scripts/release.sh`：跑测试、打 tag、把 marketplace.json 指到这个 tag，推回 main。推完记得 `git pull`。版本号没变的推送不发版。
+
+要在本机手动发：`scripts/release.sh 0.3.1`，再 `git push origin main v0.3.1`。
 
 用户装的插件只跟 marketplace.json 里的 tag 走，main 上没发版的改动到不了别人手里。
