@@ -13,7 +13,7 @@ import { chiefDir, markReread, refresh } from './data'
 import { onClaude } from './host'
 import { usageBox } from './tabs/eval'
 import { locale, sourceName, t } from './i18n'
-import { ago, select, type Els } from './ui'
+import { ago, reloadSkill, select, type Els } from './ui'
 
 const setup = atom({ plugin: 'chief', key: 'setup' } as const, { installed: false, doctor: null, busy: '', said: '', cwd: '', key: 'none' } as Setup)
 
@@ -281,7 +281,7 @@ export function setupTab($: Engine, ui: Els, st: Setup, s: Snapshot | null, logT
       {keyWarn}
       {note(w.listening)}
       {buttons(
-        <Button key="hub-reload" onPress={() => { void tell($, t().app.reloadSkill, w.reload); void markReread($) }}>{w.reload}</Button>,
+        <Button key="hub-reload" onPress={() => { void tell($, reloadSkill(), w.reload); void markReread($) }}>{w.reload}</Button>,
         skip,
         moreButton('hub'),
         more('hub') ? <Button key="hub-stop" onPress={() => hubStop($)}>{w.hubStop}</Button> : null,

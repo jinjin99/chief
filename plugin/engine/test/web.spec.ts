@@ -46,7 +46,7 @@ describe("别的应用里的面板文字", () => {
       setLocale(loc);
       (globalThis as { chiefHost?: string }).chiefHost = "antigravity";
       const d = t();
-      for (const s of [d.app.crashHint, d.app.reloadSkill, d.header.hubDownHelp, d.setup.keyMismatch, d.setup.listening, d.setup.useThis, d.setup.firstSteps, d.setup.updateFailed]) {
+      for (const s of [d.app.crashHint, d.header.hubDownHelp, d.setup.keyMismatch, d.setup.listening, d.setup.useThis, d.setup.firstSteps, d.setup.updateFailed]) {
         expect(s).not.toMatch(/(^|[\s「（])\/chief\b|\/reload-plugins|Skill 工具|Monitor/);
       }
       expect(d.setup.title).toBe(DICTS[loc].setup.title);

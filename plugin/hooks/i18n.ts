@@ -30,8 +30,6 @@ const zh = {
     loading: '正在读 chief…',
     crashed: (why: string) => `面板画不出来：${why}`,
     crashHint: '把这句截图给我；先试试关掉面板再输入 /chief。',
-    // 「重读规则」发给主会话的话：写全怎么做，主会话手上还是旧规则也看得懂。两种语言都发这句中文（主会话认得）。
-    reloadSkill: 'chief：重读规则。插件更新过：用 Skill 工具重新调用 chief:hub，读到最新的规则。不用重新开张，也不用重挂 Monitor（监听一直挂着）。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。',
   },
   time: {
     never: '从没',
@@ -568,7 +566,6 @@ const en: Dict = {
     loading: 'Loading chief…',
     crashed: (why: string) => `The panel failed to render: ${why}`,
     crashHint: 'Send me a screenshot of this; first try closing the panel and typing /chief again.',
-    reloadSkill: 'chief：重读规则。插件更新过：用 Skill 工具重新调用 chief:hub，读到最新的规则。不用重新开张，也不用重挂 Monitor（监听一直挂着）。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。',
   },
   time: {
     never: 'never',
@@ -1089,14 +1086,12 @@ export const DICTS: Readonly<Record<Locale, Dict>> = { zh, en }
 
 // 当前语言的字典。
 // 跑在 Claude 以外的应用里（见 host.ts）：提到 /chief、/chief:hub、/reload-plugins、App 的这些话换成那里的说法。
-const AWAY_RELOAD = 'chief：重读规则。插件更新过：重新 Read chief-hub skill 的 SKILL.md 和它 rules/ 里的 SKILL.md，读到最新的规则。不用重新开张。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。'
 type Away = { [K in keyof Dict]?: Partial<Dict[K]> }
 const AWAY: Readonly<Record<Locale, Away>> = {
   zh: {
     app: {
       ...zh.app,
       crashHint: '把这句截图给我；先试试关掉 chief 标签再打开。',
-      reloadSkill: AWAY_RELOAD,
     },
     header: { ...zh.header, hubDownHelp: '到设置页点「开消息中心」，会开一个新会话接着处理。' },
     setup: {
@@ -1112,7 +1107,6 @@ const AWAY: Readonly<Record<Locale, Away>> = {
     app: {
       ...en.app,
       crashHint: 'Send me a screenshot of this; first try closing the chief tab and opening it again.',
-      reloadSkill: AWAY_RELOAD,
     },
     header: { ...en.header, hubDownHelp: 'Click "Start hub" on the Setup tab; a new conversation picks up from here.' },
     setup: {

@@ -4,6 +4,7 @@ import type { EngineInterface as Engine } from 'claude-code'
 
 import type { DecisionRow, ReplyRow, Snapshot, ThingRow } from '../types'
 import { annotate, toggle } from './actions'
+import { onClaude } from './host'
 import { L, t } from './i18n'
 
 export type Els = ReturnType<Engine['ui']['resolve']>
@@ -171,3 +172,9 @@ export function select(ui: Els, key: string, value: string, options: { value: st
     : <Text>{options.find(o => o.value === value)?.label ?? value}</Text>
 }
 
+// 「重读规则」发给主会话的话：写全怎么做，主会话手上还是旧规则也看得懂。两种语言都发中文（主会话认得）；别的应用里没有 Skill 工具、Monitor。
+export function reloadSkill(): string {
+  return onClaude()
+    ? 'chief：重读规则。插件更新过：用 Skill 工具重新调用 chief:hub，读到最新的规则。不用重新开张，也不用重挂 Monitor（监听一直挂着）。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。'
+    : 'chief：重读规则。插件更新过：重新 Read chief-hub skill 的 SKILL.md 和它 rules/ 里的 SKILL.md，读到最新的规则。不用重新开张。读完只回一句「规则重读好了」，有什么和之前不一样的顺带说一句。'
+}
