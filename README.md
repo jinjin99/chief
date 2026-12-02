@@ -52,6 +52,8 @@ Until the engine is installed the Setup tab is in Chinese, so the button names a
 5. Optional: **Connect** GitHub / Jira (uses your logged-in `gh`, `acli` or `twg`). Notion needs a token: `pbpaste | chief connect notion`.
 6. Start the hub. It must run in `~/chief` so it can read your instructions and notes. Either click **Open hub in workspace** (在工作目录开主会话; the current session opens a new session in `~/chief` with the App's session tool), or create a session yourself with folder `~/chief`, type `/chief` and click **Start hub** (开消息中心). Use the bypass permissions mode (see Risks) and keep the hub open. The session from step 2 can be closed.
 
+Experimental: chief also runs in Antigravity (same panel in the side panel, hub in an Antigravity conversation). See [docs/hosts.md](docs/hosts.md) for install steps and known limits.
+
 ## The panel
 
 Three pages for the three questions you ask, plus Setup. When everything is fine the top shows a single green dot; it only spells things out when something is wrong.

@@ -2,6 +2,14 @@
 
 只记用得到的变化。版本号跟 `plugin/.claude-plugin/plugin.json` 和 git tag 一致。
 
+## 0.6.0
+
+- 试验：chief 能在 Antigravity 里用。面板拆成和应用无关的一份（`plugin/hosts/web` 在 Node 里实现面板用到的插件接口，原样跑 `plugin/hooks`，画成网页，只听本机、带令牌），Antigravity 的 sidecar 把它开在侧边栏；sidecar 还替 Antigravity 里的主会话听新消息、开会话发消息、核对「你说了发」。装法和已知限制见 `docs/hosts.md`。在 Antigravity 里当主会话这条路还没完整跑通过，先当试验用。
+- 新命令 `chief session start / send / list`：没有 App 会话工具的应用里，主会话和工作会话用它开会话、发消息，由应用的适配去办。
+- 确认钥匙每个应用一把：`chief key set --host <应用>`。已经有钥匙时再加一把，照「换了钥匙」记下来、提醒你。Claude 这边的钥匙不变。
+- 引擎也读 Antigravity 会话的动静（会话编号是 UUID 的），和 Claude App 的会话可以同时用。
+- 面板在别的应用里不显示只在 Claude 成立的（分诊模型、主会话额度），提示文字换成那里的说法。Claude 里照旧。
+
 ## 0.5.0
 
 - 一件事能分子项：主会话把同一件事里的几块分别记成子项，各有状态、进展和成果，后来的进展不再盖掉前面的。`chief thing update` 收 `item` / `items`；`chief thing find` 也按会话找。会话挂着几件事时，进展不再全记到第一件上。
