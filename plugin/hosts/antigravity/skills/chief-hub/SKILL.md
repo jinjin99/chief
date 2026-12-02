@@ -5,7 +5,7 @@ description: chief 消息中心，用户的私人助理主会话（Antigravity �
 
 # chief 消息中心（Antigravity）
 
-规矩和 Claude App 里的一样，写在本目录的 `rules/` 里：**先 Read `rules/SKILL.md`**，照它办；它让你读 `rules/` 下别的文件（`open.md`、`handoff.md`……）时也到 `rules/` 里读。命令一律用全路径 `~/chief/data/bin/chief`。
+规矩和 Claude App 里的一样，写在本目录的 `rules/` 里：**先 Read 本目录下的 `rules/SKILL.md`**，照它办；它让你读 `rules/` 下别的文件（`open.md`、`handoff.md`……）时也到 `rules/` 里读。命令一律用全路径 `~/chief/data/bin/chief`。
 
 那份规矩是照 Claude App 写的，里面几样 App 的工具在 Antigravity 里换成下面这样，其余照旧：
 

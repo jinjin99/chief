@@ -9,10 +9,26 @@ BIN="${CHIEF_HOME:-$HOME/chief/data}/bin/chief"
 [ -f "$BIN" ] || { echo "chief 引擎还没装：先跑 $(dirname "$(dirname "$DIR")")/setup.sh"; exit 1; }
 NODE=$(sed -n 's/^exec "\([^"]*\)".*/\1/p' "$BIN")
 
-mkdir -p "$CONF/plugins"
-LINK="$CONF/plugins/chief"
-if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then echo "$LINK 已经有了、不是链接：先挪走再装"; exit 1; fi
-ln -sfn "$DIR" "$LINK"
+# Antigravity 里的会话只能读项目目录和插件目录里的文件：插件文件复制过去（不用链接），主会话的规矩（plugin/skills/hub）放进 skill 的 rules/。
+# sidecar 不受这个限制，直接跑这里的代码（sidecar.json 的 env 里写上这份代码在哪）。
+PLUGIN_ROOT=$(cd "$DIR/../.." && pwd -P)
+DEST="$CONF/plugins/chief"
+if [ -L "$DEST" ]; then rm "$DEST"; fi
+if [ -e "$DEST" ] && [ ! -f "$DEST/.chief" ]; then echo "$DEST 已经有了、不是 chief 装的：先挪走再装"; exit 1; fi
+rm -rf "$DEST"
+mkdir -p "$DEST/skills/chief-hub/rules" "$DEST/sidecars/panel"
+: > "$DEST/.chief"
+cp "$DIR/plugin.json" "$DEST/"
+cp "$DIR/skills/chief-hub/SKILL.md" "$DEST/skills/chief-hub/"
+cp "$PLUGIN_ROOT"/skills/hub/*.md "$DEST/skills/chief-hub/rules/"
+cp "$DIR/sidecars/panel/run.sh" "$DEST/sidecars/panel/"
+PLUGIN_ROOT="$PLUGIN_ROOT" "$NODE" -e '
+  const fs = require("fs");
+  const [src, dst] = process.argv.slice(1);
+  const s = JSON.parse(fs.readFileSync(src, "utf8"));
+  s.env = { ...(s.env ?? {}), CHIEF_PLUGIN: process.env.PLUGIN_ROOT };
+  fs.writeFileSync(dst, JSON.stringify(s, null, 2) + "\n");
+' "$DIR/sidecars/panel/sidecar.json" "$DEST/sidecars/panel/sidecar.json"
 
 # 找开在 ~/chief 的项目，把 sidecar 打开、挂到这个项目下（chief session start 开的新会话在它里面）。
 CHIEF_DIR="$HOME/chief" CONF="$CONF" "$NODE" -e '
