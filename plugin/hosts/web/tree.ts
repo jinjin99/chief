@@ -110,7 +110,9 @@ export function render(root: Node, handlers: Handlers): string {
         const id = address('b', p, n.children, used)
         if (typeof p.onPress === 'function') handlers.set(id, p.onPress as () => unknown)
         const label = n.children.length > 0 ? kids(true) : esc(String(p.label ?? ''))
-        const cls = p.variant === 'primary' ? 'btn primary' : 'btn'
+        // 里面套着 Text 的（列表里的标题、页签）在 Claude 里是能点的文字，不画成按钮框。
+        const rich = n.children.some(c => typeof c === 'object' && c !== null && !Array.isArray(c))
+        const cls = p.variant === 'primary' ? 'btn primary' : rich ? 'btn row' : 'btn'
         return `<button class="${cls}" data-a="${esc(id)}"${p.disabled ? ' disabled' : ''}>${label}</button>`
       }
       case 'Input': {

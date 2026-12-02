@@ -83,9 +83,12 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 -apple-sys
 .text{white-space:pre-wrap;overflow-wrap:anywhere}
 .text.blk{display:block;min-width:0}
 .text.trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.btn{font:inherit;font-size:12px;padding:2px 10px;border:1px solid var(--c-inactive);border-radius:6px;background:var(--btn);color:var(--btn-fg);cursor:pointer;text-align:left;max-width:100%}
-.btn:hover{border-color:var(--accent)}
+.btn{font:inherit;font-size:12px;line-height:18px;padding:1px 8px;border:1px solid var(--c-inactive);border-radius:6px;background:transparent;color:inherit;cursor:pointer;text-align:left;max-width:100%}
+.btn:hover{background:var(--btn)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.row{border:none;background:none;padding:0;font-size:inherit;line-height:inherit;border-radius:0}
+.btn.row:hover{background:none;opacity:.8}
 .btn:disabled{opacity:.5;cursor:default}
 .input{display:flex;gap:6px;align-items:flex-start;width:100%}
 .input input,.input textarea{flex:1;min-width:0;font:inherit;padding:3px 6px;border:1px solid var(--c-inactive);border-radius:6px;background:transparent;color:inherit}
