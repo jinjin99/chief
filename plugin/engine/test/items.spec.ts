@@ -35,18 +35,18 @@ describe("子项", () => {
     let x = things(h)[0];
     expect(x.items.map((i: { id: number; title: string; status: string }) => [i.id, i.title, i.status])).toEqual([[1, "升级向导本体", "doing"], [2, "可保留商品判断", "waiting_others"]]);
 
-    const out = JSON.parse(chief(h, JSON.stringify({ item: { id: 1, status: "done", result: "admin#10815（升级向导的 PR）合进 release/incy" } }), "thing", "update", "1"));
+    const out = JSON.parse(chief(h, JSON.stringify({ item: { id: 1, status: "done", result: "web#42（升级向导的 PR）合进 release/next" } }), "thing", "update", "1"));
     expect(out.items).toEqual([{ id: 1, title: "升级向导本体", status: "done" }]);
     chief(h, JSON.stringify({ item: { title: "可保留商品判断", progress: "判断改好了，等 review" } }), "thing", "update", "1");
     chief(h, JSON.stringify({ item: { title: "切回 1.0 弹框", progress: "按 Zing 的新规则改" } }), "thing", "update", "1");
     x = things(h)[0];
     expect(x.items).toHaveLength(3);
-    expect(x.items[0]).toMatchObject({ status: "done", results: ["admin#10815（升级向导的 PR）合进 release/incy"] });
+    expect(x.items[0]).toMatchObject({ status: "done", results: ["web#42（升级向导的 PR）合进 release/next"] });
     expect(x.items[1]).toMatchObject({ status: "waiting_others", progress: "判断改好了，等 review" });
     expect(x.progress).toBe("「切回 1.0 弹框」按 Zing 的新规则改");
     expect(x.log.map((l: { text: string }) => l.text)).toEqual([
       "开工", "加了子项「升级向导本体」", "加了子项「可保留商品判断」",
-      "「升级向导本体」办完了", "「升级向导本体」结果：admin#10815（升级向导的 PR）合进 release/incy",
+      "「升级向导本体」办完了", "「升级向导本体」结果：web#42（升级向导的 PR）合进 release/next",
       "「可保留商品判断」判断改好了，等 review",
       "加了子项「切回 1.0 弹框」", "「切回 1.0 弹框」按 Zing 的新规则改",
     ]);
