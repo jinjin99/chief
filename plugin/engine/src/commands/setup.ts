@@ -9,7 +9,7 @@ import { fail, flag } from "../args";
 import { CONFIG_KEYS, LIVE_KEYS, liveConfig, loadConfig, setConfig } from "../config";
 import { Engine, notifyCorrupt } from "../engine";
 import { quietNow } from "../quiet";
-import { LABEL, bootout, bootstrap, kickstart, plistPath, renderPlist, serviceState } from "../launchd";
+import { LABEL, bootout, bootstrap, kickstart, plistPath, renderPlist, serviceState, type ServiceState } from "../launchd";
 import { tailLines } from "../logfile";
 import { scrubTokens } from "../scrub";
 import { KeychainStore } from "../secrets";
@@ -335,6 +335,14 @@ export async function run(): Promise<void> {
   process.on("SIGINT", quit);
 }
 
+// chief engine start 时引擎已经在跑：不动它（start 不是 restart，面板点「开引擎」不该把好好的引擎重启、Slack 再连一分钟）。
+// 只有卡住了才重启：launchd 里在跑的正是写心跳的那个进程，心跳却停了一分钟以上（面板也按一分钟算「没在跑」）。
+// 心跳不是它写的（刚起来，还没写第一次）也算在跑。
+export function startPlan(svc: ServiceState, alive: { at?: string; pid?: number }, now = Date.now()): "start" | "running" | "stuck" {
+  if (!svc.running) return "start";
+  return alive.pid === svc.pid && alive.at !== undefined && now - Date.parse(alive.at) >= 60_000 ? "stuck" : "running";
+}
+
 // chief engine stop|start|restart：停下 / 开起引擎（launchd）。停了就不收消息、不发回复，数据都在。
 export async function engineCmd(args: string[]): Promise<void> {
   const what = args[0];
@@ -343,8 +351,17 @@ export async function engineCmd(args: string[]): Promise<void> {
     process.stdout.write("引擎停了（不收消息、不发回复；chief engine start 再开）\n");
   } else if (what === "start") {
     if (!existsSync(plistPath())) fail("还没装：chief install");
-    await bootstrap(plistPath());
-    process.stdout.write("引擎开起来了\n");
+    const svc = await serviceState();
+    const plan = startPlan(svc, readJson<{ at?: string; pid?: number }>(paths().engineAlive, {}));
+    if (plan === "running") {
+      process.stdout.write(`引擎已经在跑（pid ${svc.pid}），没动它\n`);
+    } else if (plan === "stuck") {
+      await kickstart();
+      process.stdout.write("引擎在跑但一分多钟没报到，重启了\n");
+    } else {
+      await bootstrap(plistPath());
+      process.stdout.write("引擎开起来了\n");
+    }
   } else if (what === "restart") {
     await kickstart();
     process.stdout.write("引擎重启了\n");

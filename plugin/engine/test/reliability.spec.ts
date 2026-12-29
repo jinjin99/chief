@@ -1,11 +1,12 @@
-// 坏文件、格式升级、config.json、日志、events --follow 的读法、去掉密钥、Slack 登录失效的通知。
+// 坏文件、格式升级、config.json、日志、events --follow 的读法、去掉密钥、Slack 登录失效的通知、引擎在不在跑。
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, setConfig, validateConfig, defaultConfig } from "../src/config";
-import { notifyCorrupt, recoverSending, slackDeadChanged } from "../src/engine";
+import { startPlan } from "../src/commands/setup";
+import { Engine, notifyCorrupt, recoverSending, slackDeadChanged } from "../src/engine";
 import { rotateLog, tailLines } from "../src/logfile";
 import { MIGRATIONS, migrateAll } from "../src/migrate";
 import { scrubTokens } from "../src/scrub";
@@ -271,5 +272,30 @@ describe("Slack 登录失效", () => {
     expect(step({ state: "error", error: "Cookie 已失效", dead: true })).toBe(false);
     expect(step({ state: "connected", account: "" })).toBe(false);
     expect(step({ state: "error", error: "Cookie 已失效", dead: true })).toBe(true);
+  });
+});
+
+describe("引擎在不在跑", () => {
+  it("心跳在连 Slack 之前就开始写（连 Slack 要几十秒）", async () => {
+    const slack = vi.spyOn(Engine.prototype as unknown as { startSlack: () => Promise<void> }, "startSlack").mockReturnValue(new Promise(() => {}));
+    const e = new Engine({ notify: () => {} });
+    void e.start();
+    await vi.waitFor(() => expect(slack).toHaveBeenCalled());
+    expect(readJson<{ pid?: number }>(paths().engineAlive, {}).pid).toBe(process.pid);
+    await e.stop();
+    slack.mockRestore();
+  });
+
+  const svc = (running: boolean, pid: number | null = 42) => ({ loaded: true, running, pid, lastExit: null });
+  const T = Date.parse("2026-01-01T00:00:00Z");
+  const ago = (ms: number) => new Date(T - ms).toISOString();
+  it("chief engine start：没在跑才开，在跑不动它，卡住了才重启", () => {
+    expect(startPlan({ loaded: false, running: false, pid: null, lastExit: null }, {}, T)).toBe("start");
+    expect(startPlan(svc(false, null), { pid: 42, at: ago(5 * 60_000) }, T)).toBe("start");
+    expect(startPlan(svc(true), { pid: 42, at: ago(10_000) }, T)).toBe("running");
+    // 刚起来、还没写第一次心跳（engine.json 是上一个进程写的，或者还没有）：在跑，不动。
+    expect(startPlan(svc(true), { pid: 7, at: ago(5 * 60_000) }, T)).toBe("running");
+    expect(startPlan(svc(true), {}, T)).toBe("running");
+    expect(startPlan(svc(true), { pid: 42, at: ago(2 * 60_000) }, T)).toBe("stuck");
   });
 });

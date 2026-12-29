@@ -304,6 +304,18 @@ export class Engine {
     // 每次起来换一个日志文件（上一次的留在 engine.log.1），之后每分钟看一眼，超过 logMaxMB 再换。
     this.rotateLog(0);
     for (const p of loadConfig().problems) log(`[config] ${p}`);
+    // 面板看这个知道引擎在跑。一起来就开始写：连 Slack 要几十秒，等连上再写，面板这段时间一直以为引擎没在跑。
+    const beat = () => {
+      let data: SourceHealth | null = null;
+      try {
+        data = notifyCorrupt();
+      } catch (error) {
+        log(`看坏了的数据文件没成：${error instanceof Error ? error.message : String(error)}`);
+      }
+      writeJson(paths().engineAlive, { at: new Date().toISOString(), pid: process.pid, health: data ? { ...this.health, [DATA_HEALTH]: data } : this.health });
+    };
+    beat();
+    this.beatTimer = setInterval(beat, 20_000);
     this.sources = await buildSources(this.enabled, this.secrets);
     log(`开始：外部来源 ${this.sources.map((s) => s.id).join("、") || "没有"}；事件写在 ${paths().events}`);
     try {
@@ -316,18 +328,6 @@ export class Engine {
       void this.sendDue();
       void this.amendDue();
     }, SEND_CHECK_MS);
-    // 面板看这个知道引擎在跑。
-    const beat = () => {
-      let data: SourceHealth | null = null;
-      try {
-        data = notifyCorrupt();
-      } catch (error) {
-        log(`看坏了的数据文件没成：${error instanceof Error ? error.message : String(error)}`);
-      }
-      writeJson(paths().engineAlive, { at: new Date().toISOString(), pid: process.pid, health: data ? { ...this.health, [DATA_HEALTH]: data } : this.health });
-    };
-    beat();
-    this.beatTimer = setInterval(beat, 20_000);
     // 子会话里的动静：监听 Claude App 的会话记录（只读本机文件）。
     const watch = () => {
       try {

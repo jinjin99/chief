@@ -143,11 +143,40 @@ export interface SessionUpdate {
 // 像是在等你拍板的话：问句、要不要、你定、确认……
 const ASKING = /[?？]|要不要|是否|需要你|等你|你来定|你决定|你确认|拍板|选哪|同意吗|可以吗|行吗|回我/;
 
+// 会话记录里用得上的几项。
+type SessionRecord = { title?: string | undefined; lastActivityAt?: number | undefined; cliSessionId?: string | undefined; lastAssistantCliSessionId?: string | undefined; cwd?: string | undefined; permissionMode?: string | undefined; isArchived?: boolean | undefined };
+
+// 一个记录文件几百 KB（App 把整个会话的界面状态都存在里面），本机常有几百个。会话一动引擎就扫一遍，
+// 每次都同步读、解析全部会把引擎卡住一秒（心跳跟着断）：按「改的时间 + 大小」记住读过的，没变就不再读，只留上面那几项。
+const records = new Map<string, { mtime: number; size: number; rec: SessionRecord | null }>();
+
+function readRecord(file: string): SessionRecord | null {
+  let st;
+  try {
+    st = statSync(file);
+  } catch {
+    records.delete(file);
+    return null;
+  }
+  const hit = records.get(file);
+  if (hit && hit.mtime === st.mtimeMs && hit.size === st.size) return hit.rec;
+  let rec: SessionRecord | null = null;
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8")) as SessionRecord;
+    rec = { title: j.title, lastActivityAt: j.lastActivityAt, cliSessionId: j.cliSessionId, lastAssistantCliSessionId: j.lastAssistantCliSessionId, cwd: j.cwd, permissionMode: j.permissionMode, isArchived: j.isArchived };
+  } catch {
+    // 读不了（多半正写到一半）：记成 null，写完时间变了会再读。
+  }
+  records.set(file, { mtime: st.mtimeMs, size: st.size, rec });
+  return rec;
+}
+
 // 主会话（标题「chief 消息中心」、最近动过的那个）是什么权限模式：和工作会话不是同一类时，主会话发过去的消息会被扣住。
 export function hubPermissionMode(): string | null {
   const root = sessionsRoot();
   if (!existsSync(root)) return null;
   let best: { at: number; mode: string | null } | null = null;
+  const seen = new Set<string>();
   for (const a of readdirSync(root)) {
     const da = join(root, a);
     if (!statSync(da).isDirectory()) continue;
@@ -156,17 +185,17 @@ export function hubPermissionMode(): string | null {
       if (!statSync(db).isDirectory()) continue;
       for (const f of readdirSync(db)) {
         if (!f.startsWith("local_") || !f.endsWith(".json")) continue;
-        try {
-          const rec = JSON.parse(readFileSync(join(db, f), "utf8")) as { title?: string; lastActivityAt?: number; permissionMode?: string; isArchived?: boolean };
-          if (rec.title !== "chief 消息中心" || rec.isArchived) continue;
-          const at = rec.lastActivityAt ?? 0;
-          if (!best || at > best.at) best = { at, mode: rec.permissionMode ?? null };
-        } catch {
-          // 读不了的跳过。
-        }
+        const file = join(db, f);
+        seen.add(file);
+        const rec = readRecord(file);
+        if (!rec || rec.title !== "chief 消息中心" || rec.isArchived) continue;
+        const at = rec.lastActivityAt ?? 0;
+        if (!best || at > best.at) best = { at, mode: rec.permissionMode ?? null };
       }
     }
   }
+  // 删掉了的会话不再记着。
+  for (const file of records.keys()) if (!seen.has(file)) records.delete(file);
   return best?.mode ?? null;
 }
 
@@ -191,12 +220,8 @@ export function syncActivity(): SessionUpdate[] {
     }
     const file = recordPath(id);
     if (!file) continue;
-    let rec: { lastActivityAt?: number; cliSessionId?: string; lastAssistantCliSessionId?: string; cwd?: string; title?: string; permissionMode?: string; isArchived?: boolean };
-    try {
-      rec = JSON.parse(readFileSync(file, "utf8")) as typeof rec;
-    } catch {
-      continue;
-    }
+    const rec = readRecord(file);
+    if (!rec) continue;
     const at = rec.lastActivityAt ? new Date(rec.lastActivityAt).toISOString() : null;
     if (!at) continue;
     const old = id === "_hub" ? undefined : before[id];
