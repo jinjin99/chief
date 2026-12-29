@@ -2,6 +2,10 @@
 
 只记用得到的变化。版本号跟 `plugin/.claude-plugin/plugin.json` 和 git tag 一致。
 
+## 0.6.1
+
+- 修 GitHub 评论偶尔发成好几条：网络不好、电脑睡着时，gh 已经把评论发到 GitHub 了，却没等到回应被掐掉，chief 记成「没发出去」，再点发送就又发一条。现在第一次真的去发时记下时间；再发之前先看 GitHub 上你在这个 PR 下有没有一模一样的评论，有就记成发出去了、不再发；查不了就先不发，写明原因。Slack、Jira 还没有这一步。
+
 ## 0.6.0
 
 - 试验：chief 能在 Antigravity 里用。面板拆成和应用无关的一份（`plugin/hosts/web` 在 Node 里实现面板用到的插件接口，原样跑 `plugin/hooks`，画成网页，只听本机、带令牌），Antigravity 的 sidecar 把它开在侧边栏；sidecar 还替 Antigravity 里的主会话听新消息、开会话发消息、核对「你说了发」。装法和已知限制见 `docs/hosts.md`。在 Antigravity 里当主会话这条路还没完整跑通过，先当试验用。

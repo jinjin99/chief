@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { recoverSending } from "../src/engine";
+import { replyHash } from "../src/gate";
 import { GitHubSource, commentPath } from "../src/sources/github";
 import type { Amend, Posted, Reply } from "../src/shared/types";
 
@@ -88,7 +89,8 @@ describe("chief reply edit-sent / delete-sent", () => {
 });
 
 describe("引擎去办改、删", () => {
-  async function engineIn(h: string, fn: (e: { amendDue: () => Promise<void>; sendDue: () => Promise<void> }, seen: { r: Reply; a: Amend }[], notes: string[]) => Promise<void>, amend?: (r: Reply, a: Amend) => Promise<void>, send?: (r: Reply) => Promise<{ url: string | null; posted?: Posted }>): Promise<void> {
+  type Found = { url: string | null; posted?: Posted };
+  async function engineIn(h: string, fn: (e: { amendDue: () => Promise<void>; sendDue: () => Promise<void> }, seen: { r: Reply; a: Amend }[], notes: string[]) => Promise<void>, amend?: (r: Reply, a: Amend) => Promise<void>, send?: (r: Reply) => Promise<Found>, findSent?: (r: Reply, since: string) => Promise<Found | null>): Promise<void> {
     const before = process.env.CHIEF_HOME;
     process.env.CHIEF_HOME = h;
     try {
@@ -102,6 +104,7 @@ describe("引擎去办改、删", () => {
         },
         send: send ?? (async () => ({ url: null })),
         notify: (title, body) => void notes.push(`${title}｜${body}`),
+        ...(findSent ? { findSent } : {}),
       });
       await fn(e, seen, notes);
     } finally {
@@ -153,6 +156,71 @@ describe("引擎去办改、删", () => {
       await e.sendDue();
     }, undefined, async () => ({ url: null, posted: slack(["9.0", "9.1"], ["F1"]) }));
     expect(row(h, 1)).toMatchObject({ status: "sent", posted: slack(["9.0", "9.1"], ["F1"]) });
+  });
+
+  // 你点了发送、在排队的 GitHub 评论（确认时的指纹对得上）。
+  const queued = (id: number, patch: Partial<Reply> = {}): Reply => {
+    const r = base(id, { source: "github", target: { ref: `o/r#${id}` }, status: "queued", sendAt: new Date(Date.now() - 1000).toISOString(), ...patch });
+    delete r.sentAt;
+    r.confirm = { how: "panel", at: now, hash: replyHash(r) };
+    return r;
+  };
+  // 没发出去以后你又点了发送。
+  const requeue = (h: string, id: number) => {
+    const file = JSON.parse(readFileSync(join(h, "replies.json"), "utf8")) as { items: Reply[] };
+    const r = file.items.find((x) => x.id === id)!;
+    Object.assign(r, { status: "queued", sendAt: new Date(Date.now() - 1000).toISOString() });
+    delete r.error;
+    writeFileSync(join(h, "replies.json"), JSON.stringify(file));
+  };
+  const landed: Found = { url: "https://github.com/o/r/pull/1#issuecomment-5", posted: { source: "github", repo: "o/r", comment: 5 } };
+
+  it("上次 gh 卡住被掐掉、评论其实发出去了：再点发送先查，查到了记成发出去了，不再发一遍", async () => {
+    const h = setup([queued(1)]);
+    const sent: number[] = [];
+    const asked: string[] = [];
+    await engineIn(h, async (e) => {
+      await e.sendDue();
+      expect(row(h, 1)).toMatchObject({ status: "failed", error: "取消了" });
+      const tried = row(h, 1).tried!;
+      expect(Date.parse(tried)).toBeGreaterThan(0);
+      requeue(h, 1);
+      await e.sendDue();
+      expect(asked).toEqual([tried]);
+    }, undefined, async (r) => {
+      sent.push(r.id);
+      throw new Error("取消了");
+    }, async (_r, since) => {
+      asked.push(since);
+      return landed;
+    });
+    expect(sent).toEqual([1]);
+    expect(row(h, 1)).toMatchObject({ status: "sent", url: landed.url, posted: landed.posted });
+  });
+
+  it("第一次发不查；再发时没查到就照发；查不了就先不发，写明原因", async () => {
+    const tried = new Date(Date.now() - 60_000).toISOString();
+    const h = setup([queued(1), queued(2, { tried }), queued(3, { tried })]);
+    const sent: number[] = [];
+    const asked: number[] = [];
+    await engineIn(h, async (e, _seen, notes) => {
+      await e.sendDue();
+      expect(notes.join()).toContain("查不了发出去没有");
+    }, undefined, async (r) => {
+      sent.push(r.id);
+      return { url: null };
+    }, async (r) => {
+      asked.push(r.id);
+      if (r.id === 3) throw new Error("gh 30 秒没回应");
+      return null;
+    });
+    expect(asked).toEqual([2, 3]);
+    expect(sent).toEqual([1, 2]);
+    expect(row(h, 1)).toMatchObject({ status: "sent" });
+    expect(row(h, 1).tried).toBeTruthy();
+    expect(row(h, 2)).toMatchObject({ status: "sent", tried });
+    expect(row(h, 3)).toMatchObject({ status: "failed", tried });
+    expect(row(h, 3).error).toContain("gh 30 秒没回应");
   });
 
   it("引擎办到一半停了：重启时标成没成，让你去看一眼", () => {

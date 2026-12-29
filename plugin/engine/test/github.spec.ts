@@ -233,3 +233,39 @@ describe("GitHub review 的场景", () => {
     expect(scenarioOf({ source: "slack", why: ["thread"] })).toBe("slack_thread");
   });
 });
+
+describe("GitHub：上次发评论没等到结果，再发之前查一遍", () => {
+  const body = "看过了，下午合";
+  const tried = "2026-11-19T09:00:00Z";
+  const signal = new AbortController().signal;
+  const w: World = { prs: [], issueComments: { 7: [
+    { id: 1, user: user("alice"), body, created_at: AFTER },
+    { id: 2, user: user(ME), body: "别的话", created_at: AFTER },
+    { id: 3, user: user(ME), body: `${body}\r\n`, html_url: "https://github.com/o/r/pull/7#issuecomment-3", created_at: AFTER },
+  ] } };
+
+  it("你发过一模一样的：返回它的落点；从上次开始发往前 10 分钟查起", async () => {
+    const args: string[][] = [];
+    const inner = fakeGh(w);
+    const gh: GhRunner = async (a, s) => {
+      args.push([...a]);
+      return inner(a, s);
+    };
+    expect(await new GitHubSource(gh).findComment("o/r#7", body, tried, signal)).toEqual({
+      url: "https://github.com/o/r/pull/7#issuecomment-3", ref: "o/r#7", posted: { source: "github", repo: "o/r", comment: 3 },
+    });
+    expect(args.at(-1)).toContain("since=2026-11-19T08:50:00Z");
+  });
+
+  it("别人说的、你说的别的话都不算：null，照常发", async () => {
+    expect(await new GitHubSource(fakeGh(w)).findComment("o/r#7", "另一句", tried, signal)).toBeNull();
+    expect(await new GitHubSource(fakeGh({ prs: [], issueComments: { 7: [{ id: 1, user: user("alice"), body }] } })).findComment("o/r#7", body, tried, signal)).toBeNull();
+  });
+
+  it("查不了：抛错，不当成没发过", async () => {
+    const down: GhRunner = async () => {
+      throw new Error("gh 30 秒没回应");
+    };
+    await expect(new GitHubSource(down).findComment("o/r#7", body, tried, signal)).rejects.toThrow("gh 30 秒没回应");
+  });
+});

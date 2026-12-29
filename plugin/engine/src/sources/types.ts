@@ -80,6 +80,9 @@ export interface SourceDescriptor {
   // posted：发出去落在哪，之后改、删那条评论用（editComment / deleteComment）。
   comment?(target: Readonly<Record<string, string>>, body: string, signal: AbortSignal): Promise<{ url: string | null; posted?: Posted }>;
   approve?(ref: string, body: string, signal: AbortSignal): Promise<{ url: string | null }>;
+  // 上次发这条评论没等到结果（超时、断网）：看 since（上次开始发的时间）之后你有没有发过一模一样的。有就返回落点，引擎不再发；
+  // 查不了就抛错（宁可先不发，也不发重复的）。没有这个的来源，再发就直接发。
+  findComment?(target: Readonly<Record<string, string>>, body: string, since: string, signal: AbortSignal): Promise<{ url: string | null; posted?: Posted } | null>;
   // 改、删已经发出去的评论（你在面板上点的）。没有的就改删不了。
   editComment?(posted: Posted, body: string, signal: AbortSignal): Promise<void>;
   deleteComment?(posted: Posted, signal: AbortSignal): Promise<void>;

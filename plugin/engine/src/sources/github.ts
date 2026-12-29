@@ -273,6 +273,25 @@ export class GitHubSource implements Source {
     return { url: out.html_url ?? null, ref: `${r.owner}/${r.repo}#${r.number}`, ...(posted ? { posted } : {}) };
   }
 
+  // 上次发评论没等到结果：since 之后你在这个 PR / issue 下有没有一模一样的评论（GitHub 收到了、gh 没等到回应时就会这样）。
+  async findComment(ref: string, body: string, since: string, signal: AbortSignal): Promise<{ url: string | null; ref: string; posted?: Posted } | null> {
+    const r = prRef(ref);
+    if (!r) throw new SourceError(`PR 写成 owner/repo#123：${ref}`);
+    const at = Date.parse(since);
+    if (!Number.isFinite(at)) throw new SourceError(`上次发的时间不对：${since}`);
+    // 查不到账号就抛错，不当成没发过。
+    const login = this.login ?? (JSON.parse(await this.gh(["api", "user"], signal)) as { login?: string }).login;
+    if (!login) throw new SourceError("查不到你的 GitHub 账号");
+    // 往前多看 10 分钟：本机和 GitHub 的钟差一点也不漏。
+    const from = new Date(at - 10 * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const list = JSON.parse(await this.gh(["api", "-X", "GET", `repos/${r.owner}/${r.repo}/issues/${r.number}/comments`, "-f", `since=${from}`, "-f", "per_page=100"], signal)) as (Comment & { id?: number; html_url?: string })[];
+    const same = (t: string) => t.replace(/\r\n/g, "\n").trim();
+    const hit = list.find((c) => c.user?.login === login && same(c.body ?? "") === same(body));
+    if (!hit) return null;
+    const posted: Posted | undefined = Number.isSafeInteger(hit.id) && hit.id! > 0 ? { source: "github", repo: `${r.owner}/${r.repo}`, comment: hit.id! } : undefined;
+    return { url: hit.html_url ?? null, ref: `${r.owner}/${r.repo}#${r.number}`, ...(posted ? { posted } : {}) };
+  }
+
   // 改、删你（chief 替你）发的评论。仓库名和编号是发的时候记下的，照样核一遍再拼进路径。
   async editComment(posted: Posted, body: string, signal: AbortSignal): Promise<void> {
     if (!body.trim()) throw new SourceError("评论是空的");
@@ -313,6 +332,10 @@ export const github: SourceDescriptor = {
   comment: async (target, body, signal) => {
     const out = await need().comment(target.ref ?? "", body, signal);
     return { url: out.url, ...(out.posted ? { posted: out.posted } : {}) };
+  },
+  findComment: async (target, body, since, signal) => {
+    const out = await need().findComment(target.ref ?? "", body, since, signal);
+    return out && { url: out.url, ...(out.posted ? { posted: out.posted } : {}) };
   },
   editComment: (posted, body, signal) => need().editComment(posted, body, signal),
   deleteComment: (posted, signal) => need().deleteComment(posted, signal),

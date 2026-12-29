@@ -256,6 +256,8 @@ export interface EngineDeps {
   // 改、删发出去的那条（见 amendDue）。
   amend?: (r: Reply, a: Amend) => Promise<void>;
   notify?: (title: string, body: string) => void;
+  // 再发之前查上次是不是其实已经发出去了（见 sendDue）；不给就问来源（findComment）。
+  findSent?: (r: Reply, since: string) => Promise<SendResult | null>;
   // 查 PR 状态（见 refs.ts）；不给就用本机的 gh。GitHub 来源没开时都不查。
   gql?: Gql;
 }
@@ -646,6 +648,25 @@ export class Engine {
           notify(msg().replyBlockedTitle, `${r.context.who ?? r.context.where}${msg().colon}${bad}`);
           continue;
         }
+        // 之前发过：可能其实发出去了，只是没等到结果（gh 卡住被掐掉、电脑睡了、引擎重启），这时再发就重复了。
+        // 先查一遍：发出去了就记成发出去了，不再发；查不了就先不发。
+        if (r.tried !== undefined) {
+          let found: SendResult | null;
+          try {
+            found = await (this.deps.findSent ?? ((x: Reply, since: string) => this.findSent(x, since)))(r, r.tried);
+          } catch (error) {
+            const why = `上次发的时候没等到结果，现在查不了发出去没有（${error instanceof Error ? error.message.slice(0, 160) : String(error)}），先没发：去看一眼，没有再点发送`;
+            if (!this.record(r.id, { status: "failed", error: why })) log(`回复 ${r.id} 没查成，结果也没记上（下次引擎启动会标成要你看一眼）`);
+            log(`回复 ${r.id} 再发之前没查成，没发`);
+            notify(msg().replyFailedTitle, `${r.context.who ?? r.context.where}${msg().colon}${why}`);
+            continue;
+          }
+          if (found) {
+            log(`回复 ${r.id} 上次其实已经发出去了（${r.source}），没再发`);
+            if (!this.record(r.id, { status: "sent", sentAt: new Date().toISOString(), ...(found.url ? { url: found.url } : {}), ...(found.posted ? { posted: found.posted } : {}) })) this.unrecorded.set(r.id, found);
+            continue;
+          }
+        }
         // 发到 GitHub 的：现查一次 PR，合了、关了的不 approve，评论退回等你看一眼（见 refs.ts）。
         const stop = await this.refs.beforeSend(r, Date.now(), this.abort.signal);
         if (stop !== null) {
@@ -654,6 +675,8 @@ export class Engine {
           notify(msg().replyBlockedTitle, `${r.context.who ?? r.context.where}${msg().colon}${stop.why}`);
           continue;
         }
+        // 真要发了：记下第一次开始发的时间，这次要是没等到结果，下次再发先查（见上面）。没核过、被拦下的没发过，不记。
+        if (r.tried === undefined && !this.record(r.id, { tried: new Date().toISOString() })) log(`回复 ${r.id} 开始发的时间没记上，照发`);
         let out: SendResult;
         try {
           out = await (this.deps.send ?? ((x: Reply) => this.sendOne(x)))(r);
@@ -686,6 +709,13 @@ export class Engine {
     } catch {
       return false;
     }
+  }
+
+  // 上次发过的这条是不是其实已经发出去了：会查的来源（GitHub 评论）去查；approve、Slack 和不会查的来源照旧直接再发。
+  private async findSent(r: Reply, since: string): Promise<SendResult | null> {
+    const d = descriptorOf(r.source);
+    if (r.kind === "approve" || r.source === "slack" || !d?.findComment) return null;
+    return await d.findComment(r.target, r.body, since, AbortSignal.timeout(60_000));
   }
 
   private async sendOne(r: Reply): Promise<SendResult> {

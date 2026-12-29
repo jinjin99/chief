@@ -96,6 +96,8 @@ export interface Reply {
   by?: "you" | "policy";
   sendAt?: string;
   sentAt?: string;
+  // 第一次真的去发（调 Slack、gh）的时间。再发的时候有它：之前发过，可能其实发出去了只是没等到结果（超时、断网、电脑睡了、引擎重启），先查一遍（见 engine.ts 的 sendDue）。
+  tried?: string;
   error?: string;
   feedback?: string;
   at: string;
